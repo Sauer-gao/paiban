@@ -15,6 +15,6 @@ export function buildPage(board, { title = board.title, demoMissing } = {}) {
   }
   const { tracks, padNets, ...slim } = board; // 走线和网络表网页用不到，不写进去
   const data = JSON.stringify({ board: slim, demo }).replaceAll('<', '\\u003c');
-  const parts = { __TITLE__: esc(title), __DATA__: data, __LIB__: inline(read('./geom.js')) + inline(read('./inspect.js')) };
+  const parts = { __TITLE__: esc(title), __DATA__: data, __LIB__: ['geom', 'color', 'raster', 'inspect', 'align'].map(f => inline(read(`./${f}.js`))).join('') };
   return read('./app.html').replace(/__(TITLE|DATA|LIB)__/g, m => parts[m]);
 }

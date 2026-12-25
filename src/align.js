@@ -3,7 +3,8 @@
 // 做法：先按工程画一张“哪里该露出阻焊”的样板（焊盘、丝印、孔不是阻焊，元件本体不确定），
 // 再把照片换算成“每个像素像不像阻焊颜色”，让两张图对上。只看阻焊，所以少焊几个元件不影响定位。
 import { bbox, homography, mul, project } from './geom.js';
-import { colorDist, componentBox, mainColors, toLab } from './inspect.js';
+import { colorDist, mainColors, toLab } from './color.js';
+import { KIND, outlineOf, paintBoard } from './raster.js';
 
 /** 缩小图片（取平均）。返回的 k 是新尺寸 / 原尺寸。 */
 export function shrink(img, max) {
@@ -21,67 +22,13 @@ export function shrink(img, max) {
   return { data, width: w, height: h, k };
 }
 
-function fillPolygon(w, h, pts, put) {
-  const b = bbox(pts);
-  for (let y = Math.max(0, Math.floor(b.minY)); y <= Math.min(h - 1, Math.ceil(b.maxY)); y++) {
-    const xs = [], cy = y + 0.5;
-    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-      const [x0, y0] = pts[j], [x1, y1] = pts[i];
-      if ((y0 > cy) !== (y1 > cy)) xs.push(x0 + (cy - y0) / (y1 - y0) * (x1 - x0));
-    }
-    xs.sort((p, q) => p - q);
-    for (let i = 0; i + 1 < xs.length; i += 2) for (let x = Math.max(0, Math.ceil(xs[i] - 0.5)); x <= Math.min(w - 1, xs[i + 1] - 0.5); x++) put(y * w + x);
-  }
-}
-
-function strokeLine(w, h, pts, width, put) {
-  const r = Math.max(width / 2, 0.6);
-  for (let i = 1; i < pts.length; i++) {
-    const [a, b] = [pts[i - 1], pts[i]], d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / d * r, uy = (b[1] - a[1]) / d * r;
-    fillPolygon(w, h, [[a[0] - ux - uy, a[1] - uy + ux], [b[0] + ux - uy, b[1] + uy + ux], [b[0] + ux + uy, b[1] + uy - ux], [a[0] - ux + uy, a[1] - uy - ux]], put);
-  }
-}
-
-/** 把零散的板框线段接成一个闭合轮廓；接不上就用外接矩形。 */
-export function outlineOf(board) {
-  const { minX, minY, maxX, maxY } = board.box, rect = [[minX, minY], [maxX, minY], [maxX, maxY], [minX, maxY]];
-  const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 2, left = board.edges.filter(e => e.length > 1).map(e => [...e]), loops = [];
-  while (left.length) {
-    const loop = left.shift();
-    for (let hit = true; hit && !near(loop[0], loop.at(-1));) {
-      hit = false;
-      for (let i = 0; i < left.length; i++) {
-        const e = left[i], end = loop.at(-1);
-        if (near(e[0], end)) loop.push(...e.slice(1)); else if (near(e.at(-1), end)) loop.push(...e.reverse().slice(1)); else continue;
-        left.splice(i, 1); hit = true; break;
-      }
-    }
-    if (loop.length > 2 && near(loop[0], loop.at(-1))) loops.push(loop);
-  }
-  const size = l => { const b = bbox(l); return (b.maxX - b.minX) * (b.maxY - b.minY); };
-  const outer = loops.sort((a, b) => size(b) - size(a))[0];
-  return outer && size(outer) > 0.9 * size(rect) ? { outer, holes: loops.slice(1) } : { outer: rect, holes: [] };
-}
-
-/** 画样板。T：1 该是阻焊，0 该不是；W：可信程度，0 表示不参与比较。坐标用归一化后的 [-1, 1]。 */
+/** 由分类图得到样板。T：1 该是阻焊，0 该不是；W：可信程度，0 表示不参与比较。坐标归一化到大约 [-1, 1]。 */
 function makeTemplate(board, side, size) {
-  const { minX, minY, maxX, maxY } = board.box, cx = (minX + maxX) / 2, cy = (minY + maxY) / 2, R = Math.max(maxX - minX, maxY - minY) / 2, pad = 1.08;
-  const w = Math.round(size * Math.max(0.25, (maxX - minX) / (2 * R) + pad - 1)), h = Math.round(size * Math.max(0.25, (maxY - minY) / (2 * R) + pad - 1)), s = size / (2 * R);
-  const px = ([x, y]) => [(x - cx) * s + w / 2, (y - cy) * s + h / 2];
-  const T = new Float32Array(w * h), W = new Float32Array(w * h).fill(0.5), mil = s, { outer, holes } = outlineOf(board);
-  const set = (t, k) => i => { T[i] = t; W[i] = k; }, poly = (p, f) => fillPolygon(w, h, p.map(px), f), line = (p, width, f) => strokeLine(w, h, p.map(px), width * mil, f);
-  poly(outer, set(1, 1)); holes.forEach(l => poly(l, set(0, 0.5)));
-  line([...outer, outer[0]], 14, set(0, 0)); // 板边有倒角和毛边，不比
-  const layer = side === 'bottom' ? 2 : 1, dot = (c, r, f) => poly(Array.from({ length: 12 }, (_, i) => [c[0] + r * Math.cos(i * Math.PI / 6), c[1] + r * Math.sin(i * Math.PI / 6)]), f);
-  board.vias.forEach(v => dot(v.center, v.r + 2, set(0, 0)));
-  board.texts[side].forEach(t => poly(t, set(0, 0)));
-  for (const a of board.art[side]) if (a.points.length > 3) poly(a.points, set(0, 0)); // 图案内部可能实心也可能空心
-  for (const a of board.art[side]) line(a.points, a.width, set(0, 1));
-  const mine = board.components.filter(c => c.side === side), parts = mine.filter(c => !c.skip);
-  for (const c of parts) { const b = componentBox(c), m = 6; poly([[b.minX - m, b.minY - m], [b.maxX + m, b.minY - m], [b.maxX + m, b.maxY + m], [b.minX - m, b.maxY + m]], set(0, 0)); }
-  mine.forEach(c => c.silk.forEach(l => line(l.points, l.width, set(0, 0.6))));
-  board.components.forEach(c => c.pads.forEach(p => { if (c.side === side || p.hole) poly(p.poly, set(0, 1)); }));
-  return { T, W, w, h, toUnit: [1 / (s * R), 0, -w / 2 / (s * R), 0, 1 / (s * R), -h / 2 / (s * R), 0, 0, 1], cx, cy, R, layer };
+  const { minX, minY, maxX, maxY } = board.box, cx = (minX + maxX) / 2, cy = (minY + maxY) / 2, R = Math.max(maxX - minX, maxY - minY) / 2;
+  const { kind, part, w, h, toBoard } = paintBoard(board, side, { size }), weight = { [KIND.OUT]: 0.5, [KIND.MASK]: 1, [KIND.OTHER]: 1, [KIND.VAGUE]: 0, [KIND.TEXT]: 0 };
+  const T = Float32Array.from(kind, k => k === KIND.MASK ? 1 : 0), W = Float32Array.from(kind, (k, i) => k === KIND.MASK && part[i] ? 0 : weight[k]);
+  const bare = []; for (let i = 0; i < T.length; i++) if (T[i] && W[i] === 1) bare.push(i);
+  return { T, W, bare, w, h, toUnit: mul([1 / R, 0, -cx / R, 0, 1 / R, -cy / R, 0, 0, 1], toBoard), cx, cy, R };
 }
 
 function blur(src, w, h, r) {
@@ -176,12 +123,13 @@ function labImage(img) {
   return out;
 }
 const labAt = (lab, i) => [lab[i * 3], lab[i * 3 + 1], lab[i * 3 + 2]];
-/** 每个像素到最近一种颜色的距离，和 colorDist 同一把尺子。 */
+/** 每个像素到最近一种颜色的距离平方，算法同 shadeDist。 */
 function nearest(lab, colors, each) {
   for (let i = 0, n = lab.length / 3; i < n; i++) {
     let best = Infinity, which = 0;
     for (let k = 0; k < colors.length; k++) {
-      const c = colors[k].lab, a = 0.6 * (lab[i * 3] - c[0]), b = lab[i * 3 + 1] - c[1], e = lab[i * 3 + 2] - c[2], d = (a * a + b * b + e * e) * (colors[k].inv ?? 1);
+      const c = colors[k], x = lab[i * 3] + 16, y = c.lab[0] + 16, s = Math.max(0.72, Math.min(1.3, (x * y + lab[i * 3 + 1] * c.lab[1] + lab[i * 3 + 2] * c.lab[2]) / (c.n2 ??= y * y + c.lab[1] ** 2 + c.lab[2] ** 2)));
+      const a = x - s * y, b = lab[i * 3 + 1] - s * c.lab[1], e = lab[i * 3 + 2] - s * c.lab[2], l = 18 * (s - 1), d = (a * a + b * b + e * e + l * l) * (c.inv ?? 1);
       if (d < best) { best = d; which = k; }
     }
     each(i, best, which);
@@ -197,23 +145,22 @@ function silhouettes(img) {
   for (const limit of [10, 18, 30]) masks.push(Uint8Array.from(away, d => d > limit ? 1 : 0));
   const some = []; for (let i = 0; i < w * h; i += 17) some.push(labAt(lab, i));
   for (const c of mainColors(some, 6, 0.04)) { const m = new Uint8Array(w * h), lim = Math.max(10, 2 * c.spread) ** 2; nearest(lab, [{ lab: c.lab }], (i, d) => { m[i] = d < lim ? 1 : 0; }); masks.push(m); }
-  return masks.map(m => biggestBlob(m, w, h)).filter(b => b && b.area > 0.03 * w * h && b.area < 0.98 * w * h);
+  return masks.flatMap(m => blobs(m, w, h)).filter(b => b.area > 0.03 * w * h && b.area < 0.98 * w * h);
 }
 
-function biggestBlob(mask, w, h) {
-  const grown = blur(Float32Array.from(mask), w, h, 1), on = i => grown[i] > 0.45, seen = new Int32Array(w * h); let best = null, id = 0;
+/** 连成片的区域，取最大的两块（桌上可能不止一块板子）。 */
+function blobs(mask, w, h) {
+  const grown = blur(Float32Array.from(mask), w, h, 1), on = i => grown[i] > 0.45, seen = new Uint8Array(w * h), lists = [];
   for (let s = 0; s < w * h; s++) {
     if (seen[s] || !on(s)) continue;
-    const list = [s]; seen[s] = ++id;
+    const list = [s]; seen[s] = 1;
     for (let k = 0; k < list.length; k++) {
       const i = list[k], x = i % w;
-      for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < w * h && !seen[j] && on(j)) { seen[j] = id; list.push(j); }
+      for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < w * h && !seen[j] && on(j)) { seen[j] = 1; list.push(j); }
     }
-    if (!best || list.length > best.list.length) best = { list, id };
+    if (list.length > 0.02 * w * h) lists.push(list);
   }
-  if (!best) return null;
-  const hull = convexHull(best.list.map(i => [i % w + 0.5, ((i / w) | 0) + 0.5]));
-  return { hull, area: Math.abs(polyArea(hull)) };
+  return lists.sort((a, b) => b.length - a.length).slice(0, 2).map(l => { const hull = convexHull(l.map(i => [i % w + 0.5, ((i / w) | 0) + 0.5])); return { hull, area: Math.abs(polyArea(hull)) }; });
 }
 
 const polyArea = p => { let s = 0; for (let i = 0, j = p.length - 1; i < p.length; j = i++) s += p[j][0] * p[i][1] - p[i][0] * p[j][1]; return s / 2; };
@@ -256,8 +203,9 @@ function moments(poly) {
   return { x, y, a: (xx + s) / t, b: xy / t, d: (yy + s) / t };
 }
 
-/** 由一块区域给出若干初始猜测。 */
-function guesses(hull, outer, box, t, side) {
+/** 由一块区域给出若干初始猜测。outer 是这块区域应当对应的板框点。 */
+function guesses(hull, outer, t, side) {
+  const box = bbox(outer);
   const unit = p => [(p[0] - t.cx) / t.R, (p[1] - t.cy) / t.R], out = [], flip = side === 'bottom' ? 1 : -1;
   const boardHull = convexHull(outer.map(unit)), ob = bbox(boardHull), fill = Math.abs(polyArea(boardHull)) / ((ob.maxX - ob.minX) * (ob.maxY - ob.minY));
   const quad = fill > 0.9 ? toQuad(hull) : null;
@@ -284,23 +232,47 @@ function likeness(img, lab, colors) {
   return { data, width: img.width, height: img.height };
 }
 function maskColors(img, lab, H, t, want = 2500) {
-  const seen = [], M = mul(H, t.toUnit), step = Math.max(1, Math.round(Math.sqrt(t.w * t.h / want)));
-  for (let y = 0; y < t.h; y += step) for (let x = 0; x < t.w; x += step) {
-    const i = y * t.w + x; if (t.T[i] !== 1 || t.W[i] !== 1) continue;
-    const [u, v] = project(M, [x + 0.5, y + 0.5]), a = u | 0, b = v | 0; if (a >= 0 && b >= 0 && a < img.width && b < img.height) seen.push(labAt(lab, b * img.width + a));
+  const seen = [], M = mul(H, t.toUnit), step = Math.max(1, Math.floor(t.bare.length / want));
+  for (let k = 0; k < t.bare.length; k += step) {
+    const i = t.bare[k], [u, v] = project(M, [i % t.w + 0.5, Math.floor(i / t.w) + 0.5]), a = u | 0, b = v | 0; if (a >= 0 && b >= 0 && a < img.width && b < img.height) seen.push(labAt(lab, b * img.width + a));
   }
   if (seen.length < 30) return null;
   const cs = mainColors(seen, 3, 0.05), top = cs.reduce((m, c) => c.share > m.share ? c : m);
   return cs.filter(c => c === top || (c.share > 0.12 && colorDist(c.lab, top.lab) < 22)); // 铜皮上下的阻焊深浅不同，都算
 }
 
+/** 摆放是否合理：没翻面、没压扁、远近相差不悬殊、在画面里占得够大。H 是归一化板子坐标 → 照片像素。 */
+function plausible(H, t, side, W, h) {
+  const ex = t.w * t.toUnit[0] / 2 / 1.08, ey = t.h * t.toUnit[0] / 2 / 1.08, spots = [[0, 0], [-ex, -ey], [ex, -ey], [ex, ey], [-ex, ey]], scale = [];
+  for (const [x, y] of spots) {
+    const k = H[6] * x + H[7] * y + H[8]; if (!(k > 1e-6)) return false;
+    const [u, v] = project(H, [x, y]), a = (H[0] - u * H[6]) / k, b = (H[1] - u * H[7]) / k, c = (H[3] - v * H[6]) / k, d = (H[4] - v * H[7]) / k, det = a * d - b * c;
+    if ((det < 0) !== (side === 'top')) return false;
+    const e = a * a + b * b + c * c + d * d, r = Math.sqrt(Math.max(0, e * e / 4 - det * det)); // 两个方向的缩放比
+    if (Math.sqrt((e / 2 + r) / Math.max(1e-12, e / 2 - r)) > 2.6) return false;
+    scale.push(Math.abs(det));
+  }
+  const q = spots.slice(1).map(p => project(H, p)), area = Math.abs(polyArea(q)), out = q.filter(p => p[0] < -0.15 * W || p[0] > 1.15 * W || p[1] < -0.15 * h || p[1] > 1.15 * h).length;
+  return Math.max(...scale) / Math.min(...scale) < 8 && area > 0.02 * W * h && out < 2;
+}
+
 const unitToBoard = (H, t) => mul(H, [1 / t.R, 0, -t.cx / t.R, 0, 1 / t.R, -t.cy / t.R, 0, 0, 1]);
 const boardToUnit = (H, t) => mul(H, [t.R, 0, t.cx, 0, t.R, t.cy, 0, 0, 1]);
 const scaleH = (H, k) => [H[0] * k, H[1] * k, H[2] * k, H[3] * k, H[4] * k, H[5] * k, H[6], H[7], H[8]];
 
+/** 裁出一块。返回的 x、y 是左上角在原图里的位置。 */
+function crop(img, x0, y0, x1, y1) {
+  const x = Math.max(0, Math.floor(x0)), y = Math.max(0, Math.floor(y0)), w = Math.min(img.width, Math.ceil(x1)) - x, h = Math.min(img.height, Math.ceil(y1)) - y;
+  if (w < 20 || h < 20) return null;
+  const data = new Uint8ClampedArray(w * h * 4); for (let r = 0; r < h; r++) data.set(img.data.subarray(((y + r) * img.width + x) * 4, ((y + r) * img.width + x + w) * 4), r * w * 4);
+  return { data, width: w, height: h, x, y };
+}
+
+/** H：归一化板子坐标 → photo 像素。只看板子附近，先小图后大图，这样板子在画面里占得小也能对准。 */
 function polish(photo, H, coarse, fine) {
-  // H：归一化板子坐标 → photo 像素。先小图后大图。
-  const small = shrink(photo, 420), big = shrink(photo, 1300), run = (img, t, plan, G) => {
+  const ex = coarse.w * coarse.toUnit[0] / 2, ey = coarse.h * coarse.toUnit[0] / 2, b = bbox([[-ex, -ey], [ex, -ey], [ex, ey], [-ex, ey]].map(p => project(H, p))), m = 0.12 * Math.max(b.maxX - b.minX, b.maxY - b.minY);
+  const near = crop(photo, b.minX - m, b.minY - m, b.maxX + m, b.maxY + m); if (!near) return null;
+  const move = (G, x, y) => mul([1, 0, x, 0, 1, y, 0, 0, 1], G), small = shrink(near, 300), big = shrink(near, 1100), run = (img, t, plan, G) => {
     const lab = labImage(img); let cur = { H: scaleH(G, img.k), s: -1 }, map;
     for (const [r, steps] of plan) {
       const colors = maskColors(img, lab, cur.H, t); if (!colors) return null;
@@ -308,8 +280,8 @@ function polish(photo, H, coarse, fine) {
     }
     return { H: scaleH(cur.H, 1 / img.k), s: cur.s };
   };
-  const a = run(small, coarse, [[6, 12], [3, 12], [1, 8]], H); if (!a) return null;
-  return run(big, fine, [[4, 8], [2, 8], [1, 6]], a.H);
+  const a = run(small, coarse, [[6, 12], [3, 12], [1, 8]], move(H, -near.x, -near.y)); if (!a) return null;
+  const f = run(big, fine, [[4, 8], [2, 8], [1, 6]], a.H); return f && { H: move(f.H, near.x, near.y), s: f.s };
 }
 
 /**
@@ -319,10 +291,16 @@ function polish(photo, H, coarse, fine) {
 export function align(photo, board, side = 'top', hint = null) {
   const coarse = prepare(makeTemplate(board, side, 110), [6, 3, 1]), fine = prepare(makeTemplate(board, side, 420), [4, 2, 1]);
   const finish = r => r && { H: unitToBoard(r.H, fine), score: Math.round(r.s * 1000) / 1000 };
-  if (hint) { const r = finish(polish(photo, boardToUnit(hint, fine), coarse, fine)); return r && { ...r, sure: r.score > 0.55 }; }
+  const fits = (H, k) => plausible(H, coarse, side, photo.width * k, photo.height * k);
+  if (hint) {
+    const G = boardToUnit(hint, fine), r = polish(photo, G, coarse, fine), D = r && [[-0.7, -0.7], [0.7, -0.7], [0.7, 0.7], [-0.7, 0.7]].map(p => [project(G, p), project(r.H, p)]);
+    const near = r && Math.max(...D.map(([p, q]) => Math.hypot(p[0] - q[0], p[1] - q[1]))) < 0.12 * Math.hypot(D[0][0][0] - D[2][0][0], D[0][0][1] - D[2][0][1]);
+    return near && fits(r.H, 1) ? { ...finish(r), sure: r.s > 0.55 } : { H: hint, score: 0, sure: false }; // 细调跑偏了就用人工给的
+  }
 
-  const img = shrink(photo, 260), lab = labImage(img), { outer } = outlineOf(board), found = [];
-  for (const blob of silhouettes(img)) for (const H of guesses(blob.hull, outer, board.box, coarse, side)) {
+  const img = shrink(photo, 260), lab = labImage(img), { main, extras } = outlineOf(board), found = [];
+  const shapes = extras.length ? [main, [main, ...extras].flat()] : [main]; // 小块可能连着，也可能已经掰掉
+  for (const blob of silhouettes(img)) for (const shape of shapes) for (const H of guesses(blob.hull, shape, coarse, side)) {
     const colors = maskColors(img, lab, H, coarse, 350); if (!colors) continue;
     found.push({ H, colors });
   }
@@ -332,11 +310,12 @@ export function align(photo, board, side = 'top', hint = null) {
   found.sort((a, b) => b.s - a.s);
   const spot = H => [[-0.7, -0.7], [0.7, -0.7], [0.7, 0.7], [-0.7, 0.7]].map(p => project(H, p)), far = (a, b) => Math.max(...a.map((p, i) => Math.hypot(p[0] - b[i][0], p[1] - b[i][1])));
   const picks = [];
-  for (const f of found) { if (picks.length >= 10) break; f.at = spot(f.H); if (picks.every(p => far(p.at, f.at) > 12)) picks.push(f); }
-  for (const p of picks) { const r = refine(p.map, p.H, coarse, 6, 10), q = refine(p.map, r.H, coarse, 3, 10); p.H = q.H; p.s = q.s; p.at = spot(q.H); }
-  picks.sort((a, b) => b.s - a.s);
+  for (const f of found) { if (picks.length >= 10) break; if (!fits(f.H, img.k)) continue; f.at = spot(f.H); if (picks.every(p => far(p.at, f.at) > 12)) picks.push(f); }
+  if (!picks.length) return null;
+  for (const p of picks) { const r = refine(p.map, p.H, coarse, 6, 10), q = refine(p.map, r.H, coarse, 3, 10); p.H = q.H; p.s = fits(q.H, img.k) ? q.s : -1; p.at = spot(q.H); }
+  picks.sort((a, b) => b.s - a.s); if (picks[0].s <= 0) return null;
   const best = picks[0], rival = picks.find(p => far(p.at, best.at) > 12);
-  const ends = [best, rival].filter(Boolean).map(p => { const r = polish(photo, scaleH(p.H, 1 / img.k), coarse, fine); return r && { ...r, at: spot(scaleH(r.H, img.k)) }; }).filter(Boolean).sort((a, b) => b.s - a.s);
+  const ends = [best, rival].filter(Boolean).map(p => { const r = polish(photo, scaleH(p.H, 1 / img.k), coarse, fine); return r && fits(r.H, 1) && { ...r, at: spot(scaleH(r.H, img.k)) }; }).filter(Boolean).sort((a, b) => b.s - a.s);
   const win = finish(ends[0]); if (!win) return null;
   const second = ends[1] && far(ends[0].at, ends[1].at) > 12 ? ends[1].s : 0;
   return { ...win, sure: win.score > 0.6 && win.score - second > 0.08, rival: Math.round(second * 1000) / 1000 };

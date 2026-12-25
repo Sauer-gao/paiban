@@ -1,6 +1,7 @@
 // 按工程画一张模拟照片，带透视、明暗不均、噪点和模糊。只用于测试和演示，不能代替真实照片。
 import { bbox, distToSegment, homography, inPolygon, project } from './geom.js';
-import { componentBox, cornerPoints } from './inspect.js';
+import { cornerPoints } from './inspect.js';
+import { componentBox } from './raster.js';
 
 const MASKS = { green: [22, 98, 58], blue: [24, 62, 140], red: [150, 30, 34], black: [26, 27, 29], white: [226, 228, 226] };
 
