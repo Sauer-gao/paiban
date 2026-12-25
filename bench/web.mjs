@@ -48,14 +48,17 @@ const server = http.createServer((q, s) => {
 }).listen(0, '127.0.0.1', () => {
   const url = `http://127.0.0.1:${server.address().port}/`;
   if (!o.browser) { console.log('请在浏览器里打开，跑完会自动出结果：' + url); return; }
-  profile = fs.mkdtempSync(path.join(os.tmpdir(), 'paiban-web-')); chrome = spawn(o.browser, ['--headless=new', '--no-first-run', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', `--user-data-dir=${profile}`, url], { stdio: 'ignore' });
+  profile = fs.mkdtempSync(path.join(os.tmpdir(), 'paiban-web-')); chrome = spawn(o.browser, ['--headless=new', '--no-first-run', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--remote-debugging-port=0', `--user-data-dir=${profile}`, url], { stdio: 'ignore' });
   gone = new Promise(r => chrome.once('exit', r)); gone.then(finish); // 浏览器自己退出就别干等
 });
 let chrome, profile, gone; const cli = [], todo = jobs.map((_, i) => i), run = promisify(execFile);
 const late = setTimeout(() => { console.error('等太久，没跑完的：' + jobs.filter((_, i) => web[i] === undefined).map(j => j.b.name + ' ' + j.p.side).join('、')); finish(); }, 150000);
 await Promise.all([all, ...Array.from({ length: 4 }, async () => { for (let i; (i = todo.shift()) !== undefined;) cli[i] = JSON.parse((await run(process.execPath, [self, '--one', String(i), '--dir', o.dir, ...(o.only ? ['--only', o.only] : [])], { maxBuffer: 1e8 })).stdout); })]);
 clearTimeout(late); server.close(); server.closeAllConnections();
-if (chrome) { chrome.kill(); await gone; try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { /* 临时文件夹删不掉不影响结果 */ } }
+if (chrome) {
+  // Chrome 有时会换一个进程重新启动，只结束最初那个关不掉它，所以先请它自己退出。
+  try { const port = fs.readFileSync(path.join(profile, 'DevToolsActivePort'), 'utf8').split('\n')[0], ws = new WebSocket((await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()).webSocketDebuggerUrl); await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; }); ws.send('{"id":1,"method":"Browser.close"}'); await new Promise(r => { ws.onclose = r; setTimeout(r, 5000); }); } catch { /* 旧版 Node 没有 WebSocket，直接结束 */ }
+  chrome.kill(); await gone; try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); } catch { /* 临时文件夹删不掉不影响结果 */ } }
 let bad = 0, parts = 0, sure = 0;
 jobs.forEach(({ b, p }, i) => {
   if (cli[i]) { sure++; parts += cli[i].length; }

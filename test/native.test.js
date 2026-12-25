@@ -84,6 +84,7 @@ test('暗处被彩色灯光照着的黑板子，不把黑芯片说成漏焊', ()
 test('网页里的代码离开 Node 也能跑，读照片、找板子、核对都和命令行一样', () => {
   const real = path.join(sampleDir, '..', 'powermux54'), jpg = fs.readFileSync(path.join(real, 'photo-top.jpg')), b = buildBoard(loadPcb(openProject(real)));
   const lib = buildPage(b, { photo: jpg }).match(/<script id="lib">(.*?)<\/script>/s)[1], ctx = vm.createContext({ board: JSON.parse(JSON.stringify(b)), file: Uint8Array.from(jpg) }); // 里面没有 Buffer、fs 这些
-  const web = JSON.parse(vm.runInContext(`${lib}; JSON.stringify((() => { const p = readJpeg(file), r = align(p, board, 'top'); return [r.score, inspect(p, board, r.H, 'top')]; })())`, ctx));
+  // 隔离环境里每次取全局名字都很慢，先取成局部变量：100 秒变几秒
+  const web = JSON.parse(vm.runInContext(`(() => { const { Math, Array, Object, Number, Map, Uint8Array, Uint16Array, Int32Array, Float32Array, Uint8ClampedArray } = globalThis; ${lib}; const p = readJpeg(file), r = align(p, board, 'top'); return JSON.stringify([r.score, inspect(p, board, r.H, 'top')]); })()`, ctx));
   const photo = readJpeg(jpg), r = align(photo, b, 'top'); assert.ok(r.sure); assert.deepEqual(web, JSON.parse(JSON.stringify([r.score, inspect(photo, b, r.H, 'top')])));
 });
