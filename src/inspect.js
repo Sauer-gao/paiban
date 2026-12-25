@@ -181,7 +181,8 @@ function judge(photo, board, H, side, map) {
     if (share < 0.35) return say(RESULT.PRESENT, '本体位置的颜色和板面明显不同', score);
     // 黑板或白板上，元件本体可能和板面同色，不能凭颜色说漏焊。太暗时看到的颜色多半来自灯光，也不能信。
     if (chroma(base) < 9 || base[0] < 18) return say(RESULT.UNSURE, WHY.color, score);
-    if (tint > 0.58 && chroma(base) > 20) return say(RESULT.PRESENT, '本体位置没有板子的颜色', score);
+    // 色调偏灰，但大部分点又像板面：两个证据打架，不下结论（黄色灯光下的蓝板子就是这样）。
+    if (share < 0.6 && tint > 0.58 && chroma(base) > 20) return say(RESULT.PRESENT, '本体位置没有板子的颜色', score);
     if (share < 0.6 || tint > 0.4) return say(RESULT.UNSURE, '看不准，请人工看一眼', score);
     // 真空着的话，焊盘应当是金属色，和旁边的板面不一样；一样说明有东西整个盖住了，或者这块板上根本没有这几个焊盘。
     if (colorDist(pad, mid) < 14) return say(RESULT.UNSURE, '看不到焊盘，请人工看一眼', score);
