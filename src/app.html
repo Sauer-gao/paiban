@@ -180,7 +180,8 @@ async function check(H, loose = false) {
   rows = res.map(r => ({ ...r, comp: byId.get(r.id), mark: null })).sort((a, b) => order[a.result] - order[b.result]);
   show('check'); cv.width = view.width; cv.height = view.height;
   if (!rows.length) { $('hint').textContent = `工程里${faceName()}没有要核对的元件。`; $('side').hidden = $('save').hidden = true; ctx.drawImage(flat, 0, 0); return; }
-  $('hint').innerHTML = (loose ? '<b>四个角和工程对得不太上，结论可能不准，先看框有没有落在元件上。</b>' : '') + '照片已按工程摆正。红框是疑似漏焊，黄框要人工看，红点是 1 脚。点元件可以放大。';
+  const tip = advice(res);
+  $('hint').innerHTML = (loose ? '<b>四个角和工程对得不太上，结论可能不准，先看框有没有落在元件上。</b>' : '') + (tip ? `<b>${tip}</b><br>` : '') + '照片已按工程摆正。红框是疑似漏焊，黄框要人工看，红点是 1 脚。点元件可以放大。';
   select(rows[0]);
 }
 const path = (x, p, close, v = view) => { x.beginPath(); p.forEach((q, i) => x[i ? 'lineTo' : 'moveTo'](...v.toPx(q))); if (close) x.closePath(); };

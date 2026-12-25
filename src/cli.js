@@ -7,7 +7,7 @@ import { buildBoard } from './board.js';
 import { drawPart, drawResult } from './draw.js';
 import { loadPcb, openProject } from './eprj3.js';
 import { homography, project as toPhoto } from './geom.js';
-import { cornerPoints, inspect } from './inspect.js';
+import { advice, cornerPoints, inspect } from './inspect.js';
 import { buildPage } from './page.js';
 import { fitPhoto, readJpeg } from './photo.js';
 import { decodePng, encodePng } from './png.js';
@@ -87,9 +87,10 @@ function main() {
       fs.mkdirSync(o.crops, { recursive: true });
       for (const r of res) if (o.all || r.result !== 'present') { r.crop = path.join(o.crops, r.designator.replace(/[^\w.+-]/g, '_') + '.png'); fs.writeFileSync(r.crop, encodePng(drawPart(photo, board, H, o.side, by.get(r.id)))); }
     }
-    if (o.json) console.log(JSON.stringify({ ...head, summary: { total: res.length, missing: n('missing'), unsure: n('unsure'), present: n('present') }, results: res }, null, 2));
+    if (o.json) console.log(JSON.stringify({ ...head, summary: { total: res.length, missing: n('missing'), unsure: n('unsure'), present: n('present') }, advice: advice(res), results: res }, null, 2));
     else {
       const T = { missing: '疑似漏焊', unsure: '要人工看', present: '有元件' };
+      const tip = advice(res); if (tip) console.log('注意：' + tip + '\n');
       res.forEach(r => console.log([r.designator, T[r.result], r.reason].join('\t')));
       console.log(`\n共 ${res.length} 个：疑似漏焊 ${n('missing')}，要人工看 ${n('unsure')}，有元件 ${n('present')}。方向和虚焊请用网页人工核对。`);
     }

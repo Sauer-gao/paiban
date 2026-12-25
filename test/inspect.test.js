@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildBoard } from '../src/board.js';
 import { loadPcb, openProject } from '../src/eprj3.js';
-import { cornerPoints, inspectWithPoints } from '../src/inspect.js';
+import { advice, cornerPoints, inspectWithPoints } from '../src/inspect.js';
 import { synthPhoto } from '../src/synth.js';
 
 const sampleDir = new URL('../examples/rc-board', import.meta.url).pathname.replace(/^\/(\w:)/, '$1');
@@ -21,6 +21,16 @@ test('换板色、噪点和打光，结果不变', () => {
 });
 test('四角各点偏 4 像素仍然正确', () => { let i = 0; assert.deepEqual(run({ missing: ['R1'] }, board, ([x, y]) => [x + (i++ % 2 ? 4 : -4), y + (i % 3 ? 4 : -4)]).get('missing'), ['R1']); });
 test('照片太小时要求重拍', () => { const { r } = run({ width: 160, height: 120, corners: [[20, 16], [140, 12], [145, 107], [15, 103]] }); assert.ok(r.every(x => x.result === 'unsure' && /太小/.test(x.reason))); });
+test('过半要人工看时给一句总的提示，说对原因', () => {
+  assert.equal(advice(run().r), null);
+  assert.match(advice(run({ width: 160, height: 120, corners: [[20, 16], [140, 12], [145, 107], [15, 103]] }).r), /6 个元件里有 6 个要人工看。主要是照片太小，6 个看不清.*重拍。$/);
+  assert.match(advice(run({ mask: 'black' }).r), /主要是板子颜色和元件太接近/);
+  const { r } = run({ mask: 'black' }), color = r.find(x => x.result === 'unsure').reason, small = run({ width: 160, height: 120, corners: [[20, 16], [140, 12], [145, 107], [15, 103]] }).r[0].reason;
+  const make = (...list) => list.flatMap(([n, result, reason]) => Array.from({ length: n }, () => ({ result, reason })));
+  assert.match(advice(make([282, 'unsure', small], [10, 'unsure', color], [2, 'present', ''])), /292 个要人工看.*282 个看不清.*重拍后多半还是要人工看/); // 又小又黑
+  assert.match(advice(make([14, 'unsure', '别的原因'], [8, 'unsure', small], [14, 'present', ''])), /原因写在每个元件里。其中 8 个是照片里太小/);
+  assert.equal(advice(make([5, 'unsure', small], [5, 'present', ''])), null); // 正好一半不算过半
+});
 test('背面照片左右翻转后仍能对上', () => {
   const back = { ...board, components: board.components.map(c => ({ ...c, side: 'bottom' })), tracks: board.tracks.map(t => ({ ...t, layer: 2 })) };
   assert.deepEqual(run({ side: 'bottom', missing: ['R1'] }, back).get('missing'), ['R1']);

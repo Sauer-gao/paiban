@@ -31,6 +31,7 @@ export function sample(img, x, y) {
 }
 
 export const RESULT = { MISSING: 'missing', PRESENT: 'present', UNSURE: 'unsure' };
+const WHY = { small: '照片里这个元件太小，请靠近一点拍', color: '板子颜色和元件接近，请人工看一眼' };
 
 const kindAt = (map, p) => { const [x, y] = map.px(p), a = Math.floor(x), b = Math.floor(y); return a < 0 || b < 0 || a >= map.w || b >= map.h ? -1 : b * map.w + a; };
 
@@ -147,7 +148,7 @@ function judge(photo, board, H, side, map) {
     if (gapPoints(comp, map).points.length < 20) return say(RESULT.UNSURE, '元件下面几乎全是焊盘和丝印，没有可比较的板面');
     // 离焊盘越远越干净，所以先要求远一点，不够再放宽。
     let gap; for (const px of [3, 2, 1]) { gap = gapPoints(comp, map, px / pxPerMil); if (gap.points.length >= 20 && gap.points.length * gap.cell * pxPerMil ** 2 >= 30) break; }
-    if (gap.points.length < 10 || gap.points.length * gap.cell * pxPerMil ** 2 < 14) return say(RESULT.UNSURE, '照片里这个元件太小，请靠近一点拍');
+    if (gap.points.length < 10 || gap.points.length * gap.cell * pxPerMil ** 2 < 14) return say(RESULT.UNSURE, WHY.small);
 
     const seen = look(gap.points);
     if (seen.length < gap.points.length * 0.9) return say(RESULT.UNSURE, '元件不在照片范围内');
@@ -169,7 +170,7 @@ function judge(photo, board, H, side, map) {
     if (small && spill > 0.15) return say(RESULT.UNSURE, '有反光、阴影或别的东西挡着，请人工看一眼', score);
     if (share < 0.35) return say(RESULT.PRESENT, '本体位置的颜色和板面明显不同', score);
     // 黑板或白板上，元件本体可能和板面同色，不能凭颜色说漏焊。太暗时看到的颜色多半来自灯光，也不能信。
-    if (chroma(base) < 9 || base[0] < 18) return say(RESULT.UNSURE, '板子颜色和元件接近，请人工看一眼', score);
+    if (chroma(base) < 9 || base[0] < 18) return say(RESULT.UNSURE, WHY.color, score);
     if (tint > 0.58 && chroma(base) > 20) return say(RESULT.PRESENT, '本体位置没有板子的颜色', score);
     if (share < 0.6 || tint > 0.4) return say(RESULT.UNSURE, '看不准，请人工看一眼', score);
     // 真空着的话，焊盘应当是金属色，和旁边的板面不一样；一样说明有东西整个盖住了，或者这块板上根本没有这几个焊盘。
@@ -180,6 +181,17 @@ function judge(photo, board, H, side, map) {
     if (!through.length && atEdge(comp)) return say(RESULT.UNSURE, '焊盘贴着板边，本体可能伸在板外，请人工看一眼', score);
     return say(RESULT.MISSING, '本体位置露出了板面', score);
   });
+}
+
+/** 过半元件都要人工看时，用一句话说清主要原因和怎么办；其他时候返回 null。 */
+export function advice(results) {
+  const unsure = results.filter(r => r.result === RESULT.UNSURE), n = unsure.length, count = why => unsure.filter(r => r.reason === why).length, small = count(WHY.small), color = count(WHY.color);
+  if (n < 3 || n <= results.length / 2) return null;
+  const head = `${results.length} 个元件里有 ${n} 个要人工看。`;
+  // 太小的元件还没轮到比颜色。其余的如果多半是颜色问题，重拍也没用，要先说清楚，免得白跑一趟。
+  if (small >= n / 2) return `${head}主要是照片太小，${small} 个看不清，请靠近一点或用更高的分辨率重拍。${color > 0 && color >= (results.length - small) / 2 ? '不过这块板的颜色和元件接近，重拍后多半还是要人工看。' : ''}`;
+  if (color >= n / 2) return `${head}主要是板子颜色和元件太接近，${color} 个没法自动判断。如果是拍得太暗，请在亮一点的地方重拍；黑色、白色、灰色的板子只能逐个看。`;
+  return `${head}原因写在每个元件里。${small ? `其中 ${small} 个是照片里太小，靠近重拍会好一些。` : ''}`;
 }
 
 /** 由四个（或更多）定位点直接得到核对结果。 */
