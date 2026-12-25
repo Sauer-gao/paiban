@@ -64,6 +64,15 @@ test('图案重复的板子，手动点的四角不会被带偏', () => {
   const { H, sure } = align(image, b, 'top', homography(c, corners.map(([x, y], i) => [x + (i % 2 ? 4 : -4), y + (i > 1 ? 4 : -4)])));
   assert.ok(sure); c.forEach((p, i) => { const q = project(H, p); assert.ok(Math.hypot(q[0] - corners[i][0], q[1] - corners[i][1]) < 8, `第 ${i + 1} 个角偏了`); });
 });
+test('浏览器给的图片对象也能自动认板子，大小照片都行', () => {
+  class ImageData { #i; constructor(i) { this.#i = i; } get data() { return this.#i.data; } get width() { return this.#i.width; } get height() { return this.#i.height; } } // 属性在原型上，和浏览器一样
+  const b = buildBoard({ title: 'PCB1', docs: fresh() });
+  for (const [width, height] of [[240, 180], [800, 600]]) {
+    const { image } = synthPhoto(b, { width, height, corners: [[0.125, 0.13], [0.875, 0.1], [0.9, 0.89], [0.1, 0.86]].map(([x, y]) => [x * width, y * height]) });
+    const plain = align(image, b, 'top'), web = align(new ImageData(image), b, 'top');
+    assert.ok(plain, '普通对象应当有结果'); assert.deepEqual(web, plain);
+  }
+});
 test('暗处被彩色灯光照着的黑板子，不把黑芯片说成漏焊', () => {
   const b = buildBoard({ title: 'PCB1', docs: fresh() }), { image, corners } = synthPhoto(b, { mask: 'black' });
   for (let i = 0; i < image.data.length; i += 4) { image.data[i] *= 1.7; image.data[i + 1] *= 0.7; image.data[i + 2] *= 0.6; } // 红光

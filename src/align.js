@@ -9,7 +9,7 @@ import { KIND, outlineOf, paintBoard } from './raster.js';
 /** 缩小图片（取平均）。返回的 k 是新尺寸 / 原尺寸。 */
 export function shrink(img, max) {
   const k = Math.min(1, max / Math.max(img.width, img.height)), w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k));
-  if (k === 1) return { ...img, k };
+  if (k === 1) return { data: img.data, width: w, height: h, k }; // 不能写 { ...img }：浏览器的 ImageData 展开后是空的
   const sum = new Float32Array(w * h * 4), data = new Uint8ClampedArray(w * h * 4);
   for (let y = 0, i = 0; y < img.height; y++) {
     const ty = Math.min(h - 1, (y * k) | 0) * w;
@@ -329,7 +329,7 @@ export function align(photo, board, side = 'top', hint = null) {
   picks.sort((a, b) => b.s - a.s); if (picks[0].s <= 0) return null;
   // 复赛：前几名各自裁到板子附近，用小图对细节。决赛：最好的两个用大图精调。
   const distinct = (list, most, at) => { const out = []; for (const p of list) if (out.length < most && p.s > 0 && out.every(q => far(at(p), at(q)) > 12)) out.push(p); return out; };
-  const tried = photo.width * photo.height > 3e6 ? shrink(photo, 1400) : { ...photo, k: 1 };
+  const tried = photo.width * photo.height > 3e6 ? shrink(photo, 1400) : shrink(photo, Infinity);
   const semi = distinct(picks, 9, p => p.at).map(p => { const r = polish(tried, scaleH(p.H, tried.k / img.k), coarse, fine, p.colors[0], true); return r && { ...r, H: scaleH(r.H, 1 / tried.k) }; }).filter(r => r && fits(r.H, 1)).sort((a, b) => b.s - a.s);
   const ends = distinct(semi, 2, p => spot(scaleH(p.H, img.k))).map(p => { const r = polish(photo, p.H, coarse, fine, p.color); return r && fits(r.H, 1) && { ...r, at: spot(scaleH(r.H, img.k)) }; }).filter(Boolean).sort((a, b) => b.s - a.s);
   const win = finish(ends[0]); if (!win) return null;
