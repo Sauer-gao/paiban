@@ -79,23 +79,24 @@ const faceName = () => side === 'top' ? '正面' : '背面';
 let side = board.components.some(c => c.side === 'top') ? 'top' : 'bottom';
 let intro = '', photo = null, bitmap = null, pts = [], stage = 'empty', view = null, flat = null, lastH = null, rows = [], cur = null, drag = -1, job = 0;
 
-// 找板子要算几秒，放到后台线程里做，页面不会卡住；浏览器不让开后台线程时就在前台算。
+// 找板子和核对各要算几秒，放到后台线程里做，页面不会卡住；浏览器不让开后台线程时就在前台算。
 let worker = null;
 try {
-  worker = new Worker(URL.createObjectURL(new Blob([$('lib').textContent + ';onmessage = e => { const [id, ...a] = e.data; let r = null; try { r = align(...a); } catch {} postMessage([id, r]); };'], { type: 'text/javascript' })));
+  worker = new Worker(URL.createObjectURL(new Blob([$('lib').textContent + ';onmessage = e => { const [id, what, ...a] = e.data; let r = null; try { r = (what === "align" ? align : inspect)(...a); } catch {} postMessage([id, r]); };'], { type: 'text/javascript' })));
   worker.onerror = () => { worker = null; };
 } catch { worker = null; }
 const paint = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 30)));
-async function findBoard(hint) {
-  const id = ++job, args = [photo, board, side, hint ?? null], w = worker;
+/** 算完时如果用户已经换了照片，返回 'old'。 */
+async function compute(what, ...args) {
+  const id = ++job, w = worker;
   if (w) {
     const r = await new Promise(done => {
       const got = e => { if (e.data[0] === id) end(e.data[1]); }, bad = () => end(undefined), end = v => { w.removeEventListener('message', got); w.removeEventListener('error', bad); done(v); };
-      w.addEventListener('message', got); w.addEventListener('error', bad); w.postMessage([id, ...args]);
+      w.addEventListener('message', got); w.addEventListener('error', bad); w.postMessage([id, what, ...args]);
     });
     if (r !== undefined) return id === job ? r : 'old';
   }
-  await paint(); const r = align(...args); return id === job ? r : 'old';
+  await paint(); const r = (what === 'align' ? align : inspect)(...args); return id === job ? r : 'old';
 }
 
 async function open(blob) {
@@ -107,7 +108,7 @@ async function open(blob) {
 async function locate() {
   show('busy'); cv.width = photo.width; cv.height = photo.height; ctx.drawImage(bitmap, 0, 0);
   $('hint').textContent = '正在照片里找板子，大约几秒钟…';
-  const r = await findBoard(); if (r === 'old') return;
+  const r = await compute('align', photo, board, side); if (r === 'old') return;
   if (r?.sure) return check(r.H);
   pts = r?.score > 0.4 ? cornerPoints(board, side).map(p => project(r.H, p)) : []; intro = pts.length ? '不太有把握，这是猜的位置。' : '没认出板子在哪，要你帮忙点一下。'; place();
 }
@@ -158,9 +159,11 @@ cv.onpointerup = () => { drag = -1; };
 async function confirmPoints() {
   let H; try { H = homography(cornerPoints(board, side), pts); } catch (e) { $('hint').textContent = e.message; pts = []; return; }
   show('busy'); $('hint').textContent = '正在对准…';
-  const r = await findBoard(H); if (r !== 'old') check(r?.H ?? H);
+  const r = await compute('align', photo, board, side, H); if (r !== 'old') check(r?.H ?? H);
 }
-function check(H) {
+async function check(H) {
+  show('busy'); $('hint').textContent = '找到板子了，正在逐个核对元件…';
+  const res = await compute('inspect', photo, board, H, side); if (res === 'old' || !res) return;
   view = makeView(board, side); lastH = H;
   const out = new ImageData(view.width, view.height);
   for (let y = 0; y < view.height; y++) for (let x = 0; x < view.width; x++) {
@@ -169,7 +172,7 @@ function check(H) {
   }
   flat = new OffscreenCanvas(view.width, view.height); flat.getContext('2d').putImageData(out, 0, 0);
   const order = { missing: 0, unsure: 1, present: 2 }, byId = new Map(board.components.map(c => [c.id, c]));
-  rows = inspect(photo, board, H, side).map(r => ({ ...r, comp: byId.get(r.id), mark: null })).sort((a, b) => order[a.result] - order[b.result]);
+  rows = res.map(r => ({ ...r, comp: byId.get(r.id), mark: null })).sort((a, b) => order[a.result] - order[b.result]);
   show('check'); cv.width = view.width; cv.height = view.height;
   if (!rows.length) { $('hint').textContent = `工程里${faceName()}没有要核对的元件。`; $('side').hidden = $('save').hidden = true; ctx.drawImage(flat, 0, 0); return; }
   $('hint').innerHTML = '照片已按工程摆正。红框是疑似漏焊，黄框要人工看，红点是 1 脚。点元件可以放大。';
