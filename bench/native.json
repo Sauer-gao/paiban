@@ -1,0 +1,5 @@
+[
+  {"name":"dikuoxing","batch":"EDA工程","repo":"KrOik/eprjphys","commit":"3404e041fe22c5b442320c5ad6ece173600e04d9ea7de81ae230b6edfa5784f5","project":["src/eprjphys/demo/eprjphys_demo.epro2"],"photos":[{"side":"top","url":"https://image.lceda.cn/pullimage/YUpEGjhXBEwbRLc1Sj5sus8JxDNp8mKa9fgX8iyY.jpeg","crop":[250,3680,760,370],"empty":["H1","H2","H5"]},{"side":"bottom","url":"https://image.lceda.cn/pullimage/YUpEGjhXBEwbRLc1Sj5sus8JxDNp8mKa9fgX8iyY.jpeg","crop":[250,2425,800,350],"empty":[]}]},
+  {"name":"badge","batch":"EDA工程","repo":"easyeda/using-easyeda-cli-to-design-pcb-with-ai","commit":"84560a02a06ae3804fc7fb548f816f890463e947","project":["board/rev3-4layer/prompt-badge-4layer.eprj3","board/rev3-4layer/pcb/PCB1.epcb2"],"photos":[{"side":"top","file":"images/real-board-overview2.jpg","points":[[43,101],[737,32],[769,360],[112,479]],"empty":[]}]},
+  {"name":"io24","batch":"EDA工程","repo":"jiang-ke-y/CopperSafe-EDA","commit":"309f0f566e45cc3ff994988050d43eeea29be7ee","project":["hardware/boards/IO24-D/IO24-D.eprj3","hardware/boards/IO24-D/pcb/IO24-D.epcb2"],"photos":[{"side":"top","file":"hardware/assembly/overhead.jpg","render":true,"empty":[]}]}
+]

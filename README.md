@@ -1,6 +1,6 @@
 # 拍板 PaiBan
 
-焊完拍张照，对着嘉立创EDA 的 `.eprj3` 工程，自动找出哪个元件漏焊了。
+焊完拍张照，对着嘉立创EDA 的工程（`.eprj3` 或 `.epro2`），自动找出哪个元件漏焊了。
 
 #嘉立创EDA AI生态热身赛
 
@@ -40,6 +40,19 @@
 
 想自己重跑，见[重跑准确率测试](#重跑准确率测试)。
 
+### 嘉立创EDA 里直接画的工程
+
+上面 33 块板的工程是从 KiCad 转换来的，所以又单独测了嘉立创EDA 里直接画的：
+
+| 板子 | 图片 | 结果 |
+| --- | --- | --- |
+| 立创·地阔星 STM32 开发板，正面 | 官方产品照 | 自动认出。报出 H2、H5 两排没焊的排针，都对；另一处没焊的 H1 交给人看；16 个元件没有说错的 |
+| 同一块板，背面 | 官方产品照 | 自动认出。照片只有 800 像素宽，19 个元件里 18 个太小，交给人看 |
+| AI 画板，黑色，294 个元件 | 实拍照，斜着拍 | 要手动点四个角，点完元件位置都对得上；照片小、板子黑，292 个交给人看 |
+| CopperSafe IO24-D | 3D 渲染图，不是照片 | 自动认出。30 个元件，29 个“有元件”，1 个交给人看，没有说错的 |
+
+另外用 GitHub 上公开的 187 块嘉立创EDA 板子检查读得对不对：4693 个有走线可以核对的元件里，98.4% 至少有一个焊盘正好接着同一网络的走线。其余 76 个没有逐个查原因，抽看的几个离走线都很远，像是靠铺铜连接的。
+
 ## 安装
 
 需要 Node.js 20 或更新版本，没有其他依赖。
@@ -52,16 +65,18 @@ npm test
 
 ## 使用
 
+`<工程>` 可以是 `.eprj3` 工程文件夹，也可以是嘉立创EDA“导出工程”得到的 `.epro2` 文件。
+
 生成核对网页，双击打开，选照片就行：
 
 ```shell
-node src/cli.js build <工程文件夹> -o 核对.html
+node src/cli.js build <工程> -o 核对.html
 ```
 
 或者直接用命令行：
 
 ```shell
-node src/cli.js check <工程文件夹> --photo 照片.jpg -o 结果.png
+node src/cli.js check <工程> --photo 照片.jpg -o 结果.png
 ```
 
 `结果.png` 是摆正后的照片，红框疑似漏焊，黄框要人工看，绿框有元件。
@@ -75,7 +90,7 @@ node src/cli.js check <工程文件夹> --photo 照片.jpg -o 结果.png
 [skills/paiban/SKILL.md](skills/paiban/SKILL.md) 教 AI 助手使用拍板。流程是：拍板先把有把握的都判断完，再把拿不准的元件裁成“照片 | 工程图”小图，由能看图的 AI 逐张看，最后汇总给人。
 
 ```shell
-node src/cli.js check <工程文件夹> --photo 照片.jpg --json --crops 小图
+node src/cli.js check <工程> --photo 照片.jpg --json --crops 小图
 ```
 
 拍板本身不调用任何模型，不需要密钥。
@@ -125,11 +140,11 @@ node src/cli.js check examples/rc-board --photo examples/powermux54/photo-top.jp
 ## 现有限制
 
 - 只自动判断漏焊。方向、虚焊、错料要靠人或 AI 对照小图确认。
-- 黑色、白色、灰色的板子大多只能给出“要人工看”。
+- 黑色、白色、灰色的板子，或者拍得很暗的照片，大多只能给出“要人工看”。
 - 颜色和板子一样的模块可能误报，例如绿色模块装在绿色板子上。
 - 斜着拍、手拿着拍、元件特别密的照片，常常认不出板子，要手动点四个角。
-- 测试用的工程都是从 KiCad 转换来的，还没有用嘉立创EDA 里直接画的工程配真实照片测过。
-- 只支持 `.eprj3` 文件夹工程，读取时不修改工程。
+- 嘉立创EDA 里直接画的工程，只配到 2 块板、3 张真实照片，还不够多。
+- 支持 `.eprj3` 文件夹工程和 `.epro2` 导出文件，不支持旧版 `.epro` 和 `.eprj2`。只读，不修改工程。
 
 目标和完成情况见 [验收表](docs/acceptance.md)。
 
@@ -142,7 +157,13 @@ git clone https://github.com/easyeda/kicad-to-easyeda-eprj3 out/converter
 node bench/run.mjs --converter out/converter
 ```
 
-照片出处、版本和人工答案都在 [bench/boards.json](bench/boards.json)。
+照片出处、版本和人工答案都在 [bench/boards.json](bench/boards.json) 和 [bench/native.json](bench/native.json)，后者是嘉立创EDA 里直接画的工程。
+
+检查一批工程读得对不对，不需要照片：
+
+```shell
+node bench/parse-check.mjs <放工程的文件夹>
+```
 
 ## 许可
 
