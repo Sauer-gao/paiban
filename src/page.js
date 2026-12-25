@@ -11,6 +11,6 @@ export function buildPage(board, { title = board.title, photo, demoMissing } = {
   const demo = photo ?? (demoMissing ? encodePng(synthPhoto(board, { missing: demoMissing }).image) : null);
   const { tracks, padNets, ...slim } = board; // 走线和网络表网页用不到，不写进去
   const data = JSON.stringify({ board: slim, demo: demo && demo.toString('base64') }).replaceAll('<', '\\u003c');
-  const parts = { __TITLE__: esc(title), __DATA__: data, __LIB__: ['geom', 'color', 'raster', 'inspect', 'align'].map(f => inline(read(`./${f}.js`))).join('').replaceAll('</script', '<\\/script') };
+  const parts = { __TITLE__: esc(title), __DATA__: data, __LIB__: ['geom', 'color', 'raster', 'inspect', 'align', 'jpeg', 'photo'].map(f => inline(read(`./${f}.js`))).join('').replaceAll('</script', '<\\/script') };
   return read('./app.html').replace(/__(TITLE|DATA|LIB)__/g, m => parts[m]);
 }

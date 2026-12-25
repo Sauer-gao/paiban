@@ -4,12 +4,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import vm from 'node:vm';
 import zlib from 'node:zlib';
 import { align } from '../src/align.js';
 import { buildBoard } from '../src/board.js';
 import { loadPcb, openProject, parseContainer } from '../src/eprj3.js';
 import { homography, project } from '../src/geom.js';
-import { cornerPoints, inspectWithPoints } from '../src/inspect.js';
+import { cornerPoints, inspect, inspectWithPoints } from '../src/inspect.js';
+import { buildPage } from '../src/page.js';
+import { readJpeg } from '../src/photo.js';
 import { synthPhoto } from '../src/synth.js';
 
 const sampleDir = new URL('../examples/rc-board', import.meta.url).pathname.replace(/^\/(\w:)/, '$1'), text = fs.readFileSync(path.join(sampleDir, 'pcb', 'PCB1.epcb2'), 'utf8');
@@ -77,4 +80,10 @@ test('暗处被彩色灯光照着的黑板子，不把黑芯片说成漏焊', ()
   const b = buildBoard({ title: 'PCB1', docs: fresh() }), { image, corners } = synthPhoto(b, { mask: 'black' });
   for (let i = 0; i < image.data.length; i += 4) { image.data[i] *= 1.7; image.data[i + 1] *= 0.7; image.data[i + 2] *= 0.6; } // 红光
   assert.deepEqual(inspectWithPoints(image, b, cornerPoints(b), corners).filter(r => r.result === 'missing').map(r => r.designator), []);
+});
+test('网页里的代码离开 Node 也能跑，读照片、找板子、核对都和命令行一样', () => {
+  const real = path.join(sampleDir, '..', 'powermux54'), jpg = fs.readFileSync(path.join(real, 'photo-top.jpg')), b = buildBoard(loadPcb(openProject(real)));
+  const lib = buildPage(b, { photo: jpg }).match(/<script id="lib">(.*?)<\/script>/s)[1], ctx = vm.createContext({ board: JSON.parse(JSON.stringify(b)), file: Uint8Array.from(jpg) }); // 里面没有 Buffer、fs 这些
+  const web = JSON.parse(vm.runInContext(`${lib}; JSON.stringify((() => { const p = readJpeg(file), r = align(p, board, 'top'); return [r.score, inspect(p, board, r.H, 'top')]; })())`, ctx));
+  const photo = readJpeg(jpg), r = align(photo, b, 'top'); assert.ok(r.sure); assert.deepEqual(web, JSON.parse(JSON.stringify([r.score, inspect(photo, b, r.H, 'top')])));
 });

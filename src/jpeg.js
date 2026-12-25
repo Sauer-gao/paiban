@@ -1,5 +1,8 @@
-// 最小的 JPG 解码，只给命令行和测试用。支持基线和渐进式（手机和修图软件存的基本都是这两种），
-// 并按 EXIF 里的方向把照片转正。浏览器里直接用画布解码，不走这里。
+// 最小的 JPG 解码，命令行和网页共用，所以只用 Uint8Array，不用 Node 的 Buffer。支持基线和渐进式（手机和修图软件存的基本都是这两种），
+// 并按 EXIF 里的方向把照片转正。
+
+const be16 = (b, o) => b[o] << 8 | b[o + 1];
+const ascii = (b, from, to) => String.fromCharCode(...b.subarray(from, to));
 
 const ZIGZAG = new Uint8Array([
   0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28,
@@ -109,13 +112,14 @@ function toSamples(c) {
   const w = c.stride * 8, h = c.rows * 8, out = new Uint8ClampedArray(w * h), tmp = new Float32Array(64), F = new Float32Array(64);
   for (let by = 0; by < c.rows; by++) for (let bx = 0; bx < c.stride; bx++) {
     const z = (by * c.stride + bx) * 64;
-    for (let i = 0; i < 64; i++) F[i] = c.coef[z + i] * c.quant[i];
-    for (let v = 0; v < 8; v++) for (let x = 0; x < 8; x++) {
-      let s = 0; for (let u = 0; u < 8; u++) s += F[v * 8 + u] * COS[x * 8 + u];
+    let us = 1, vs = 1; // 高频大多是 0，只算到最后一个非 0 的，结果不变
+    for (let i = 0; i < 64; i++) if ((F[i] = c.coef[z + i] * c.quant[i])) { us = Math.max(us, (i & 7) + 1); vs = (i >> 3) + 1; }
+    for (let v = 0; v < vs; v++) for (let x = 0; x < 8; x++) {
+      let s = 0; for (let u = 0; u < us; u++) s += F[v * 8 + u] * COS[x * 8 + u];
       tmp[v * 8 + x] = s;
     }
     for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
-      let s = 0; for (let v = 0; v < 8; v++) s += tmp[v * 8 + x] * COS[y * 8 + v];
+      let s = 0; for (let v = 0; v < vs; v++) s += tmp[v * 8 + x] * COS[y * 8 + v];
       out[(by * 8 + y) * w + bx * 8 + x] = s + 128;
     }
   }
@@ -123,10 +127,9 @@ function toSamples(c) {
 }
 
 function exifOrientation(d) {
-  if (d.toString('latin1', 0, 6) !== 'Exif\0\0') return 1;
-  const t = d.subarray(6), le = t.toString('latin1', 0, 2) === 'II';
-  const u16 = o => le ? t.readUInt16LE(o) : t.readUInt16BE(o), u32 = o => le ? t.readUInt32LE(o) : t.readUInt32BE(o);
+  if (ascii(d, 0, 6) !== 'Exif\0\0') return 1;
   try {
+    const t = new DataView(d.buffer, d.byteOffset + 6, d.length - 6), le = ascii(d, 6, 8) === 'II', u16 = o => t.getUint16(o, le), u32 = o => t.getUint32(o, le);
     const ifd = u32(4);
     for (let i = 0, n = u16(ifd); i < n; i++) if (u16(ifd + 2 + i * 12) === 0x0112) return u16(ifd + 10 + i * 12);
   } catch { /* EXIF 不完整，按不旋转处理 */ }
@@ -153,23 +156,23 @@ export function decodeJpeg(buf) {
     if (marker === 0xff) { pos++; continue; }
     if (marker === 0 || marker === 1 || (marker >= 0xd0 && marker <= 0xd8)) { pos += 2; continue; }
     if (marker === 0xd9) break;
-    const len = buf.readUInt16BE(pos + 2), d = buf.subarray(pos + 4, pos + 2 + len); pos += 2 + len;
+    const len = be16(buf, pos + 2), d = buf.subarray(pos + 4, pos + 2 + len); pos += 2 + len;
     if (marker === 0xe1) orientation = orientation === 1 ? exifOrientation(d) : orientation;
-    else if (marker === 0xee && d.toString('latin1', 0, 5) === 'Adobe') adobe = d[11];
+    else if (marker === 0xee && ascii(d, 0, 5) === 'Adobe') adobe = d[11];
     else if (marker === 0xdb) {
       for (let o = 0; o < d.length;) {
         const wide = d[o] >> 4, t = quant[d[o++] & 15] = new Uint16Array(64);
-        for (let i = 0; i < 64; i++) { t[ZIGZAG[i]] = wide ? d.readUInt16BE(o) : d[o]; o += wide ? 2 : 1; }
+        for (let i = 0; i < 64; i++) { t[ZIGZAG[i]] = wide ? be16(d, o) : d[o]; o += wide ? 2 : 1; }
       }
     } else if (marker === 0xc4) {
       for (let o = 0; o < d.length;) {
         const id = d[o], counts = d.subarray(o + 1, o + 17), n = counts.reduce((s, v) => s + v, 0);
         (id >> 4 ? ac : dc)[id & 15] = buildHuffman(counts, d.subarray(o + 17, o + 17 + n)); o += 17 + n;
       }
-    } else if (marker === 0xdd) restartEvery = d.readUInt16BE(0);
+    } else if (marker === 0xdd) restartEvery = be16(d, 0);
     else if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
       if (d[0] !== 8) throw new Error('只支持 8 位的 JPG');
-      frame = { progressive: marker === 0xc2, height: d.readUInt16BE(1), width: d.readUInt16BE(3), comps: [] };
+      frame = { progressive: marker === 0xc2, height: be16(d, 1), width: be16(d, 3), comps: [] };
       for (let i = 0; i < d[5]; i++) frame.comps.push({ id: d[6 + i * 3], h: d[7 + i * 3] >> 4, v: d[7 + i * 3] & 15, tq: d[8 + i * 3], pred: 0 });
       if (!frame.width || !frame.height) throw new Error('JPG 尺寸不对');
       if (frame.width * frame.height > 120e6) throw new Error('照片太大，请缩小到 1.2 亿像素以内');

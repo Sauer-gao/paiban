@@ -82,7 +82,7 @@ let intro = '', photo = null, bitmap = null, pts = [], stage = 'empty', view = n
 // 找板子和核对各要算几秒，放到后台线程里做，页面不会卡住；浏览器不让开后台线程时就在前台算。
 let worker = null;
 try {
-  worker = new Worker(URL.createObjectURL(new Blob([$('lib').textContent + ';onmessage = e => { const [id, what, ...a] = e.data; let r = null; try { r = (what === "align" ? align : inspect)(...a); } catch {} postMessage([id, r]); };'], { type: 'text/javascript' })));
+  worker = new Worker(URL.createObjectURL(new Blob([$('lib').textContent + ';onmessage = e => { const [id, what, ...a] = e.data; let r = null; try { r = ({ align, inspect, readJpeg })[what](...a); } catch {} postMessage([id, r]); };'], { type: 'text/javascript' })));
   worker.onerror = () => { worker = null; };
 } catch { worker = null; }
 const paint = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 30)));
@@ -96,14 +96,19 @@ async function compute(what, ...args) {
     });
     if (r !== undefined) return id === job ? r : 'old';
   }
-  await paint(); const r = (what === 'align' ? align : inspect)(...args); return id === job ? r : 'old';
+  await paint(); let r = null; try { r = ({ align, inspect, readJpeg })[what](...args); } catch { /* 和后台线程一样，算不出来就是 null */ } return id === job ? r : 'old';
 }
 
 async function open(blob) {
-  try { bitmap = await createImageBitmap(blob); } catch { alert('这个文件打不开，请换一张 JPG 或 PNG 照片'); return; }
-  const k = Math.min(1, 4000 / Math.max(bitmap.width, bitmap.height)), c = new OffscreenCanvas(Math.round(bitmap.width * k), Math.round(bitmap.height * k));
-  const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(bitmap, 0, 0, c.width, c.height);
-  photo = x.getImageData(0, 0, c.width, c.height); bitmap = c; pts = []; locate();
+  show('busy'); $('hint').textContent = '正在打开照片…';
+  // JPG 用和命令行同一份代码解码，两边结论才会一样；别的格式和少见的 JPG 交给浏览器。
+  const bytes = new Uint8Array(await blob.arrayBuffer()); let img = bytes[0] === 0xff && bytes[1] === 0xd8 ? await compute('readJpeg', bytes) : null;
+  if (img === 'old') return;
+  if (!img) try {
+    const b = await createImageBitmap(blob, { colorSpaceConversion: 'none' }), x = new OffscreenCanvas(b.width, b.height).getContext('2d', { willReadFrequently: true });
+    x.drawImage(b, 0, 0); img = fitPhoto(x.getImageData(0, 0, b.width, b.height));
+  } catch { alert('这个文件打不开，请换一张 JPG 或 PNG 照片'); if (photo) locate(); else show('empty'); return; }
+  photo = img; pts = []; bitmap = new OffscreenCanvas(img.width, img.height); bitmap.getContext('2d').putImageData(new ImageData(img.data, img.width, img.height), 0, 0); locate();
 }
 async function locate() {
   show('busy'); cv.width = photo.width; cv.height = photo.height; ctx.drawImage(bitmap, 0, 0);

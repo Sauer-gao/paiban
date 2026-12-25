@@ -8,8 +8,8 @@ import { drawPart, drawResult } from './draw.js';
 import { loadPcb, openProject } from './eprj3.js';
 import { homography, project as toPhoto } from './geom.js';
 import { cornerPoints, inspect } from './inspect.js';
-import { decodeJpeg } from './jpeg.js';
 import { buildPage } from './page.js';
+import { fitPhoto, readJpeg } from './photo.js';
 import { decodePng, encodePng } from './png.js';
 import { synthPhoto } from './synth.js';
 
@@ -41,7 +41,7 @@ const HELP = `拍板 PaiBan：焊完拍张照，对着嘉立创EDA 工程逐个�
 check 的退出码：0 没发现漏焊，1 有疑似漏焊，2 出错，3 没把握找准板子所以没有核对。
 “要人工看”的元件不算通过，请留意输出里的数量。`;
 
-const readPhoto = f => { const b = fs.readFileSync(f); return b[0] === 0xff && b[1] === 0xd8 ? decodeJpeg(b) : b[0] === 0x89 ? decodePng(b) : (() => { throw new Error('照片只支持 JPG 和 PNG'); })(); };
+const readPhoto = f => { const b = fs.readFileSync(f); return b[0] === 0xff && b[1] === 0xd8 ? readJpeg(b) : b[0] === 0x89 ? fitPhoto(decodePng(b)) : (() => { throw new Error('照片只支持 JPG 和 PNG'); })(); };
 const parsePoints = s => { const p = s.trim().split(/\s+/).map(q => q.split(',').map(Number)); if (p.length !== 4 || p.some(q => q.length !== 2 || q.some(v => !Number.isFinite(v)))) throw new Error('--points 要写成 "x,y x,y x,y x,y"'); return p; };
 const list = s => s ? s.split(',').map(x => x.trim()).filter(Boolean) : [];
 
@@ -70,10 +70,10 @@ function main() {
     console.log(`已生成 ${o.out}\n--points "${corners.map(p => p.join(',')).join(' ')}"`);
   } else {
     if (!o.photo) throw new Error('check 需要 --photo');
-    const photo = readPhoto(o.photo), corners = cornerPoints(board, o.side), hint = o.points && homography(corners, parsePoints(o.points));
+    const photo = readPhoto(o.photo), corners = cornerPoints(board, o.side), hint = o.points && homography(corners, parsePoints(o.points).map(p => p.map(v => v * photo.k)));
     const found = align(photo, board, o.side, hint || null), H = found?.H;
-    const located = { by: hint ? 'points' : 'auto', sure: !!(hint || found?.sure), fits: !!found?.sure, score: found?.score ?? 0, corners: H ? corners.map(p => toPhoto(H, p).map(Math.round)) : null };
-    const head = { project: project.name, pcb: board.title, side: o.side, photo: { width: photo.width, height: photo.height }, located };
+    const located = { by: hint ? 'points' : 'auto', sure: !!(hint || found?.sure), fits: !!found?.sure, score: found?.score ?? 0, corners: H ? corners.map(p => toPhoto(H, p).map(v => Math.round(v / photo.k))) : null };
+    const head = { project: project.name, pcb: board.title, side: o.side, photo: { width: Math.round(photo.width / photo.k), height: Math.round(photo.height / photo.k) }, located };
     if (!located.sure) {
       if (o.json) console.log(JSON.stringify({ ...head, results: [] }, null, 2));
       else console.error('没把握找准板子，没有核对。请换一张四角都拍到的照片，或用 --points 指出四个角。' + (located.corners ? `猜的位置是 --points "${located.corners.join(' ')}"，请先对着照片确认。` : ''));
