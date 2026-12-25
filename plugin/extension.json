@@ -1,0 +1,31 @@
+{
+  "name": "paiban",
+  "uuid": "5292f3abbc5e4f47abc0328d00d6d26f",
+  "displayName": "拍板：用照片找漏焊",
+  "description": "焊完给板子拍张照，和当前 PCB 对照，标出疑似漏焊的元件。点一下，就在编辑器里选中它。照片只在本机处理，不会上传。",
+  "version": "0.1.0",
+  "publisher": "PaiBan contributors",
+  "engines": { "eda": ">=3.2.0" },
+  "license": "MIT",
+  "repository": { "type": "github", "url": "https://github.com/Sauer-gao/paiban" },
+  "categories": "PCB",
+  "keywords": ["焊接", "漏焊", "检查", "照片", "PCBA"],
+  "images": { "logo": "./images/logo.png" },
+  "homepage": "https://github.com/Sauer-gao/paiban",
+  "bugs": "https://github.com/Sauer-gao/paiban/issues",
+  "activationEvents": {},
+  "entry": "./dist/index",
+  "dependentExtensions": {},
+  "headerMenus": {
+    "pcb": [
+      {
+        "id": "paiban",
+        "title": "拍板",
+        "menuItems": [
+          { "id": "paiban-check", "title": "用照片找漏焊...", "registerFn": "check" },
+          { "id": "paiban-about", "title": "关于拍板...", "registerFn": "about" }
+        ]
+      }
+    ]
+  }
+}

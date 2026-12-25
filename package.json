@@ -4,8 +4,8 @@
   "description": "拍板 PaiBan：焊完拍张照，对着嘉立创EDA .eprj3 工程逐个核对漏焊和方向",
   "type": "module",
   "bin": { "paiban": "src/cli.js" },
-  "engines": { "node": ">=20" },
-  "scripts": { "test": "node --test \"test/*.test.js\"", "site": "node src/site.js" },
+  "engines": { "node": ">=20.15" },
+  "scripts": { "test": "node --test \"test/*.test.js\"", "site": "node src/site.js", "plugin": "node src/plugin.js" },
   "license": "MIT",
   "private": true
 }

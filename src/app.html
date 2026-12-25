@@ -42,7 +42,7 @@ aside{border-left:1px solid var(--line);background:var(--panel);display:flex;fle
 #detail{padding:12px 16px 14px;border-bottom:1px solid var(--line)}
 #detail .pair{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}#detail canvas{width:100%;display:block;border-radius:6px;background:#222}
 #detail figure{margin:0}#detail figcaption{font-size:12px;color:var(--soft);margin-top:3px}
-#detail h2{margin:0;font-size:19px}#detail .meta,#detail .why{color:var(--soft);font-size:13px;overflow-wrap:anywhere}
+#reveal{margin-top:8px;width:100%}#detail h2{margin:0;font-size:19px}#detail .meta,#detail .why{color:var(--soft);font-size:13px;overflow-wrap:anywhere}
 .marks{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}.marks button[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 #list{list-style:none;margin:0;padding:6px;overflow:auto;flex:1}
 #list button{width:100%;display:flex;gap:10px;align-items:center;text-align:left;border-color:transparent;background:none}
@@ -64,7 +64,7 @@ body.drop::after{content:"松开就开始读";position:fixed;inset:10px;z-index:
   <div><h1>拍板</h1><p id="pitch">焊完拍张照，漏焊的元件自动标出来。</p></div>
   <div class="slots">
     <div class="slot" id="slotP"><i>1</i><div class="what"><b>工程</b><small id="pInfo">嘉立创EDA 导出的 .epro2，或 .eprj3 文件夹</small></div>
-      <label class="file" id="fileBox">选文件<input type="file" id="pFile" multiple></label><label class="file" id="dirBox">选文件夹<input type="file" id="pDir" webkitdirectory></label></div>
+      <button id="edit" hidden>读当前工程</button><label class="file" id="fileBox">选文件<input type="file" id="pFile" multiple></label><label class="file" id="dirBox">选文件夹<input type="file" id="pDir" webkitdirectory></label></div>
     <div class="slot" id="slotF"><i>2</i><div class="what"><b>照片</b><small id="fInfo">从正上方拍，四个角都拍到，避开反光</small></div>
       <button id="demo" hidden>用示例照片试试</button><label class="file main">选照片<input type="file" id="fFile" accept="image/*"></label></div>
   </div>
@@ -82,7 +82,8 @@ body.drop::after{content:"松开就开始读";position:fixed;inset:10px;z-index:
 __LIB__
 </script>
 <script type="module">
-const DATA = JSON.parse(document.getElementById('data').textContent), { demo, home, result } = DATA;
+const DATA = JSON.parse(document.getElementById('data').textContent), { demo, home, plugin, result } = DATA;
+const host = plugin && typeof eda !== 'undefined' ? eda : null; // 在嘉立创EDA 插件窗口里时，编辑器提供的接口
 const $ = id => document.getElementById(id), cv = $('photo'), ctx = cv.getContext('2d'), bd = $('board');
 const MARK = { ok: '没问题', missing: '漏焊', reversed: '焊反', other: '其他问题' };
 const AUTO = { missing: '疑似漏焊', unsure: '要人工看', present: '有元件' };
@@ -98,7 +99,7 @@ try {
   worker = new Worker(URL.createObjectURL(new Blob([$('lib').textContent + ';onmessage = e => { const [id, what, ...a] = e.data; let r = null; try { r = ({ addCloseup, align, closeupBase, flatten, inspect, readJpeg })[what](...a); } catch {} postMessage([id, r]); };'], { type: 'text/javascript' })));
   worker.onerror = () => { worker = null; };
 } catch { worker = null; }
-const paint = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 30)));
+const paint = () => new Promise(r => { requestAnimationFrame(() => setTimeout(r, 30)); setTimeout(r, 200); }); // 窗口最小化时屏幕不刷新，不能一直等
 /** 算完时如果用户已经换了照片，返回 'old'。 */
 async function compute(what, ...args) {
   const id = ++job, w = worker;
@@ -132,8 +133,8 @@ function face() {
 let canInflate = true; try { new DecompressionStream('deflate-raw'); } catch { canInflate = false; }
 const inflate = async raw => new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
 const isPhoto = f => /^image\//.test(f.file.type) || /\.(jpe?g|png|webp|bmp|heic|heif)$/i.test(f.path);
-/** 收下拖进来或选中的文件：工程、照片，或者两样一起。 */
-async function take(files) {
+/** 收下拖进来或选中的文件：工程、照片，或者两样一起。now 是编辑器里正打开的 PCB，工程里有几块时先看这块。 */
+async function take(files, now = null) {
   const shots = files.filter(isPhoto), rest = files.filter(f => !isPhoto(f)), was = $('hint').innerHTML;
   try {
     let got = null;
@@ -147,12 +148,35 @@ async function take(files) {
     }
     if (shots.length > 1 && !got) throw new Error('一次放一张照片就好。');
     if (got) {
-      const first = buildBoard(got.pcbs[0]); pcbs = got.pcbs;
-      $('pcb').hidden = pcbs.length < 2; $('pcb').replaceChildren(...pcbs.map((p, i) => new Option(p.title, i))); $('pcb').onchange = () => { const p = pcbs[$('pcb').value]; try { useBoard(buildBoard(p), `${got.name} / ${p.title}`); } catch (e) { say(esc(e.message), true); } };
-      useBoard(first, `${got.name} / ${got.pcbs[0].title}`);
+      const at = Math.max(0, got.pcbs.findIndex(p => isPcb(p, now))), first = buildBoard(got.pcbs[at]); pcbs = got.pcbs;
+      $('pcb').hidden = pcbs.length < 2; $('pcb').replaceChildren(...pcbs.map((p, i) => new Option(p.title, i))); $('pcb').value = at; $('pcb').onchange = () => { const p = pcbs[$('pcb').value]; try { useBoard(buildBoard(p), `${got.name} / ${p.title}`); } catch (e) { say(esc(e.message), true); } };
+      useBoard(first, `${got.name} / ${got.pcbs[at].title}`);
     }
     const shot = shots.length === 1 ? shots[0].file : got ? waiting : null; if (shot) await openPhoto(shot);
   } catch (e) { say(esc(e.message), true); if (stage === 'busy') show(photo ? 'photo' : 'plan'); if (!$('hint').textContent) $('hint').innerHTML = was; }
+}
+
+// ---- 嘉立创EDA 插件 ----
+/** info 是编辑器给的 PCB 信息，看是不是工程文件里的这一块。 */
+const isPcb = (p, info) => !!info && (p.docs.at(-1).head.uuid === info.uuid || p.title === info.name);
+async function fromEditor() {
+  if (!host) { say('没有连上嘉立创EDA。可以点“选文件”，自己放一个导出的 .epro2 工程。', true); return; }
+  say('正在读编辑器里打开的工程…'); $('edit').disabled = true;
+  try {
+    const name = await host.dmt_Project.getCurrentProjectInfo().then(p => p?.friendlyName, () => null), now = await host.dmt_Pcb.getCurrentPcbInfo().catch(() => null);
+    const file = await host.sys_FileManager.getProjectFile(name || '当前工程', undefined, 'epro2').catch(() => { throw new Error('插件没有读取工程的权限。请到“高级 > 扩展管理器”，给“拍板”打开“工程管理 > 下载工程”，再点“读当前工程”。也可以点“选文件”，自己放一个导出的 .epro2。'); });
+    if (!file) throw new Error('没有读到工程。请先打开一个工程，再点“读当前工程”。');
+    await take([{ path: /\.epro2$/i.test(file.name ?? '') ? file.name : (file.name || name || '当前工程') + '.epro2', file }], now);
+  } catch (e) { say(esc(e.message), true); } finally { $('edit').disabled = false; }
+}
+/** 在编辑器里选中这个元件，并把画面移过去。 */
+async function reveal(c) {
+  const p = pcbs[$('pcb').value || 0]; let ok = false;
+  try {
+    const now = await host.dmt_Pcb.getCurrentPcbInfo(), other = pcbs.find(x => isPcb(x, now)); if (other && other !== p) return `请先在编辑器里切到 ${p.title}`;
+    ok = await host.pcb_SelectControl.doCrossProbeSelect([c.designator], undefined, undefined, true, true); await host.pcb_Document.navigateToCoordinates(c.x, c.y);
+  } catch { ok = false; }
+  return ok ? '已经选中' : '没有选中，请在编辑器里搜位号';
 }
 
 // ---- 照片 ----
@@ -359,6 +383,7 @@ function select(r) {
   Object.entries(MARK).forEach(([k, t], i) => {
     const b = document.createElement('button'); b.innerHTML = `${t} <kbd>${i + 1}</kbd>`; b.setAttribute('aria-pressed', r.mark === k); b.onclick = () => mark(k); D.querySelector('.marks').append(b);
   });
+  if (host && pcbs) { const b = document.createElement('button'); b.id = 'reveal'; b.textContent = '在编辑器里选中'; b.onclick = async () => { b.textContent = await reveal(c); setTimeout(() => { b.textContent = '在编辑器里选中'; }, 2500); }; D.querySelector('.why').after(b); }
   const [ph, dr] = D.querySelectorAll('canvas'), b = componentBox(c), half = Math.max(b.maxX - b.minX, b.maxY - b.minY) / 2 * 1.5 + 12;
   const [cx, cy] = view.toPx([(b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2]), hs = half * view.scale, N = 340;
   for (const k of [ph, dr]) k.width = k.height = N;
@@ -396,13 +421,16 @@ addEventListener('keydown', e => {
   if (k) mark(k); else if (e.key === 'ArrowDown' && rows[i + 1]) select(rows[i + 1]); else if (e.key === 'ArrowUp' && rows[i - 1]) select(rows[i - 1]); else return;
   e.preventDefault();
 });
-$('save').onclick = () => {
+$('save').onclick = async () => {
   const q = s => { s = String(s); if (/^[=+\-@]/.test(s)) s = "'" + s; return '"' + s.replaceAll('"', '""') + '"'; };
   const text = '\ufeff' + [['位号', '值', '封装', '面', '自动判断', '说明', '人工确认'], ...rows.map(r => [r.designator, r.comp.value, r.comp.footprint, faceName(), AUTO[r.result], r.reason + (r.closeup ? '（看补拍的特写）' : ''), r.mark ? MARK[r.mark] : ''])].map(l => l.map(q).join(',')).join('\r\n');
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' })); a.download = `拍板-${title.replace(/[\\/:*?"<>|]+/g, '-')}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  const blob = new Blob([text], { type: 'text/csv' }), name = `拍板-${title.replace(/[\\/:*?"<>|]+/g, '-')}.csv`;
+  if (host) { try { await host.sys_FileSystem.saveFile(blob, name); return; } catch { /* 编辑器存不了，就按网页的办法下载 */ } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 };
 $('more').onclick = () => $('side').classList.add('all'); // 手机上先只列有问题的，免得一拉到底
 $('again').onclick = () => { intro = ''; pts = cornerPoints(board, side).map(p => project(lastH, p)); rows = []; base = null; shots = []; place(); };
+$('edit').onclick = fromEditor;
 $('nFile').onchange = e => { const l = [...e.target.files]; e.target.value = ''; if (l.length && stage === 'check') closeups(l); };
 $('flip').onclick = () => { side = side === 'top' ? 'bottom' : 'top'; job++; photo = null; pts = []; rows = []; $('slotF').classList.remove('done'); face(); };
 
@@ -426,7 +454,7 @@ addEventListener('drop', async e => {
 
 // ---- 开始 ----
 const demoBytes = () => Uint8Array.from(atob(demo), c => c.charCodeAt(0));
-useBoard(DATA.board, DATA.title);
+if (plugin) { $('edit').hidden = false; $('dirBox').hidden = true; await fromEditor(); } else useBoard(DATA.board, DATA.title);
 if (home) { $('credit').textContent = home.credit; const a = document.createElement('a'); a.href = home.repo; a.textContent = '源代码和说明'; $('foot').append(a); }
 if (demo && !result) { $('demo').hidden = false; $('demo').onclick = () => openPhoto(new Blob([demoBytes()])); }
 if (demo && result) { say(`正在打开示例板 ${esc(title)}…`); const p = await compute('readJpeg', demoBytes()); if (p && p !== 'old' && stage === 'plan') { keepPhoto(p); check(result.H, false, result.results); } }
