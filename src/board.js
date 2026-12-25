@@ -17,10 +17,28 @@ function padPolygon(p) {
     .map(([x, y]) => [x + p.centerX, y + p.centerY]);
 }
 
+/** 不需要焊元件的封装：定位孔、光学定位点、焊接跳线、测试点。 */
+function skipReason(title, pads, pick) {
+  if (pads.every(p => p.hole && !p.plated)) return '安装孔';
+  if (/fiducial|mark.?point/i.test(title)) return '光学定位点';
+  if (/test.?(point|pad)/i.test(title)) return '测试点';
+  if (/solder.?(jumper|bridge)|jumper:|^jumper_/i.test(title) && !pads.some(p => p.hole)) return '焊接跳线';
+  if (pick('Add into BOM') === 'no') return '不在物料清单里';
+  return '';
+}
+
+/** 字符串在板上大致占的范围。字体渲染结果不可预知，所以只用来划出“不确定”的区域。 */
+function textBox(b) {
+  const w = Math.max(1, String(b.value ?? b.text ?? '').length) * (b.fontSize ?? 45) * 0.75, h = (b.fontSize ?? 45) * 1.2, o = String(b.origin ?? '');
+  const x0 = /RIGHT/.test(o) ? -w : /CENTER_|^CENTER$/.test(o) ? -w / 2 : 0, y0 = /TOP/.test(o) ? -h : /BOTTOM/.test(o) ? 0 : -h / 2;
+  const flip = b.mirror ? -1 : 1;
+  return [[x0, y0], [x0 + w, y0], [x0 + w, y0 + h], [x0, y0 + h]].map(([x, y]) => rotate([x * flip, y], b.angle ?? 0)).map(([x, y]) => [x + b.x, y + b.y]);
+}
+
 function footprintShapes(doc) {
   const fp = { pads: [], silk: [], body: [], mark: [] };
   for (const { type, body: b } of doc?.records ?? []) {
-    if (type === 'PAD') fp.pads.push({ num: String(b.num), layer: b.layerId, center: [b.centerX, b.centerY], poly: padPolygon(b) });
+    if (type === 'PAD') fp.pads.push({ num: String(b.num), layer: b.layerId, center: [b.centerX, b.centerY], poly: padPolygon(b), hole: b.hole ? Math.max(b.hole.width ?? 0, b.hole.height ?? 0) / 2 : 0, plated: b.plated !== false });
     else if ((type === 'POLY' || type === 'FILL') && b.path) {
       const lines = flattenPath(b.path);
       if (b.layerId === LAYER.TOP_SILK) lines.forEach(points => fp.silk.push({ points, width: b.width ?? 6 }));
@@ -44,27 +62,35 @@ export function buildBoard({ title, docs }) {
     if (body.value != null) attrs.get(body.parentId)[body.key] = body.value;
   }
 
-  const warnings = [];
+  const warnings = [], art = { top: [], bottom: [] }, texts = { top: [], bottom: [] };
+  const silkSide = l => l === LAYER.TOP_SILK ? 'top' : l === LAYER.BOTTOM_SILK ? 'bottom' : null;
   const components = of('COMPONENT').map(({ id, body }) => {
     const own = attrs.get(id) ?? {}, dev = devices.get(own.Device)?.records.find(r => r.type === 'META')?.body;
     const pick = k => own[k] ?? dev?.attributes?.[k] ?? '';
     const fpDoc = footprints.get(own.Footprint), fp = footprintShapes(fpDoc);
     const bottom = body.layerId === LAYER.BOTTOM;
-    // 底面元件：封装先左右翻转，再旋转。
-    const place = p => { const [x, y] = rotate(bottom ? [-p[0], p[1]] : p, body.angle ?? 0); return [x + body.x, y + body.y]; };
-    const pads = fp.pads.map(p => ({ num: p.num, through: p.layer === LAYER.MULTI, center: place(p.center), poly: p.poly.map(place) }));
+    // 底面元件：封装先沿 X 轴翻转（y 取反），再旋转。用双面板上“焊盘应落在同网络走线端点”验证过。
+    const place = p => { const [x, y] = rotate(bottom ? [p[0], -p[1]] : p, body.angle ?? 0); return [x + body.x, y + body.y]; };
+    const pads = fp.pads.map(p => ({ num: p.num, through: p.layer === LAYER.MULTI, hole: p.hole, plated: p.plated, center: place(p.center), poly: p.poly.map(place) }));
     const designator = own.Designator || id;
+    if (!pads.length) art[bottom ? 'bottom' : 'top'].push(...fp.silk.map(s => ({ width: s.width, points: s.points.map(place) }))); // 纯丝印的图标和文字
     if (!fpDoc) warnings.push(`${designator} 找不到封装，跳过`);
-    const name = String(pick('Name'));
+    const name = String(pick('Name')), footprint = fpDoc?.records.find(r => r.type === 'META')?.body.title ?? '';
     return {
       id, designator, side: bottom ? 'bottom' : 'top', x: body.x, y: body.y, angle: body.angle ?? 0,
       value: String(pick('Value') || (name.startsWith('=') ? '' : name) || dev?.title || ''),
-      footprint: fpDoc?.records.find(r => r.type === 'META')?.body.title ?? '',
-      inBom: pick('Add into BOM') !== 'no', pads,
+      footprint, skip: pads.length ? skipReason(footprint, pads, pick) : '', pads,
       silk: fp.silk.map(s => ({ width: s.width, points: s.points.map(place) })),
       body: fp.body.map(l => l.map(place)), mark: fp.mark.map(l => l.map(place)),
     };
   }).filter(c => c.pads.length);
+
+  for (const { type, body: b } of main.records) {
+    const side = silkSide(b.layerId); if (!side) continue;
+    if (type === 'LINE') art[side].push({ width: b.width ?? 6, points: [[b.startX, b.startY], [b.endX, b.endY]] });
+    else if ((type === 'POLY' || type === 'FILL') && b.path) flattenPath(b.path).forEach(points => art[side].push({ width: b.width ?? 6, points }));
+    else if ((type === 'STRING' || (type === 'ATTR' && (b.valueVisible || b.keyVisible))) && Number.isFinite(b.x) && Number.isFinite(b.y)) texts[side].push(textBox(b));
+  }
 
   const outline = main.records.filter(r => r.body.layerId === LAYER.OUTLINE);
   let edges = outline.filter(r => r.type === 'POLY').flatMap(r => flattenPath(r.body.path));
@@ -78,7 +104,7 @@ export function buildBoard({ title, docs }) {
   }
   components.sort((a, b) => a.designator.localeCompare(b.designator, 'en', { numeric: true }));
   return {
-    title, edges, box, warnings, components,
+    title, edges, box, warnings, components, art, texts,
     tracks: of('LINE').filter(r => r.body.layerId <= 2).map(({ body: b }) => ({ layer: b.layerId, net: b.netName, width: b.width, a: [b.startX, b.startY], b: [b.endX, b.endY] })),
     vias: of('VIA').map(({ body: b }) => ({ center: [b.centerX, b.centerY], r: b.viaDiameter / 2 })),
     padNets: of('PAD_NET').map(r => { const [, comp, num] = JSON.parse(r.id); return { comp, num, net: r.body.padNet }; }),

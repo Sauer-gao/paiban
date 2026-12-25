@@ -36,10 +36,10 @@ export function toLab(rgb) {
   return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
 }
 // 明暗受打光影响大，颜色更可靠，所以亮度差打折。
-const colorDist = (p, q) => Math.hypot(0.6 * (p[0] - q[0]), p[1] - q[1], p[2] - q[2]);
+export const colorDist = (p, q) => Math.hypot(0.6 * (p[0] - q[0]), p[1] - q[1], p[2] - q[2]);
 
 /** 把一组颜色分成几类，返回占比够大的类中心。 */
-function mainColors(labs, k = 3, minShare = 0.2) {
+export function mainColors(labs, k = 3, minShare = 0.2) {
   const sorted = [...labs].sort((a, b) => a[0] - b[0]);
   let centers = Array.from({ length: k }, (_, i) => sorted[Math.floor((i + 0.5) * sorted.length / k)]), groups = [];
   for (let it = 0; it < 12; it++) {
@@ -96,10 +96,10 @@ export const RESULT = { MISSING: 'missing', PRESENT: 'present', UNSURE: 'unsure'
  * H 是从板子坐标到照片像素的单应矩阵。
  */
 export function inspect(photo, board, H, side = 'top') {
-  const comps = board.components.filter(c => c.side === side);
+  const comps = board.components.filter(c => c.side === side), parts = comps.filter(c => !c.skip);
   const boxes = comps.map(c => grow(bbox([...c.pads.flatMap(p => p.poly), ...c.body.flat(), ...c.silk.flatMap(s => s.points)]), 8));
   const look = pts => pts.map(p => sample(photo, ...project(H, p))).filter(Boolean);
-  return comps.map(comp => {
+  return parts.map(comp => {
     const say = (result, reason, score = null) => ({ id: comp.id, designator: comp.designator, result, reason, score });
     const gap = gapPoints(comp);
     if (gap.length < 20) return say(RESULT.UNSURE, '元件下面几乎全是焊盘，没有可比较的板面');
