@@ -1,5 +1,6 @@
 {
   "rule": "按 sha256('paiban-missing|' + 名字) 排序，前一半调参，后一半只在最后跑一次。没认出板子的照片没有准确位置，抹不了，不在里面。mux54 是仓库里的示例板，写自动测试时用过，也不算进最终份。",
   "tune": ["stm32", "dikuoxing", "nfc", "audio", "soil", "motor", "gbb", "mp3", "emg", "nav", "pdk", "relay", "cf", "diode", "pmux"],
-  "final": ["power", "scale", "c5", "pico", "spy", "khit", "neo", "io24", "badge", "fabgl", "echo8", "dpad", "iot", "lora"]
+  "final": ["power", "scale", "c5", "pico", "spy", "khit", "neo", "io24", "badge", "fabgl", "echo8", "dpad", "iot", "lora"],
+  "fresh": ["srelay", "slcd", "sdigi", "slogic", "sli", "susbc", "srpi", "olimex", "koppar", "airq"]
 }

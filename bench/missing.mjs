@@ -1,6 +1,6 @@
 // 合成漏焊测试：把真实照片里的元件逐个抹成空焊盘，看拍板能不能查出来。先跑过 bench/run.mjs，照片和工程才在。
 // 每张照片的元件随机分成 5 批，一次抹掉一批，然后从头跑：自动定位 → 核对。没抹的元件用来数误报。
-// 用法：node bench/missing.mjs --set tune|final [--cond 原图,偏暗] [--only 名字,名字] [--dir out/bench] [--out 明细.json]
+// 用法：node bench/missing.mjs --set tune|final|fresh [--cond 原图,偏暗] [--only 名字,名字] [--dir out/bench] [--out 明细.json]
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
