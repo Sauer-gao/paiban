@@ -1,6 +1,6 @@
 // 命令行用的出图：摆正的标注图，和单个元件的“照片 | 工程图”对照小图。网页自己用画布画，不用这个文件。
 import { mul, project } from './geom.js';
-import { makeView, sample } from './inspect.js';
+import { flatten, makeView, sample } from './inspect.js';
 import { componentBox, fillPolygon, strokeLine } from './raster.js';
 
 const COLOR = { missing: [255, 77, 66], unsure: [255, 194, 51], present: [88, 214, 141] };
@@ -12,8 +12,7 @@ const pin1 = c => c.pads.find(p => p.num === '1') ?? c.pads.find(p => /^(A1|K|\+
 
 /** 整块板：照片按工程摆正，红框疑似漏焊，黄框要人工看，绿框有元件。 */
 export function drawResult(photo, board, H, side, results) {
-  const v = makeView(board, side), img = blank(v.width, v.height), by = new Map(board.components.map(c => [c.id, c]));
-  for (let y = 0, i = 0; y < v.height; y++) for (let x = 0; x < v.width; x++, i += 4) { const c = sample(photo, ...project(H, v.toBoard([x, y]))); if (c) img.data.set([c[0], c[1], c[2]], i); }
+  const v = makeView(board, side), img = flatten(photo, board, H, side), by = new Map(board.components.map(c => [c.id, c]));
   const order = ['present', 'unsure', 'missing'], width = Math.max(3, v.width / 450);
   for (const r of [...results].sort((a, b) => order.indexOf(a.result) - order.indexOf(b.result))) strokeLine(v.width, v.height, boxLine(componentBox(by.get(r.id)), 20).map(v.toPx), width, pen(img, COLOR[r.result]));
   return img;

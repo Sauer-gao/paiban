@@ -30,6 +30,16 @@ export function sample(img, x, y) {
   return out;
 }
 
+/** 按工程把照片摆正：正上方看、横平竖直，和 makeView 的坐标一致。照片外面的地方是黑的。 */
+export function flatten(photo, board, H, side = 'top') {
+  const v = makeView(board, side), data = new Uint8ClampedArray(v.width * v.height * 4);
+  for (let y = 0, i = 0; y < v.height; y++) for (let x = 0; x < v.width; x++, i += 4) {
+    const c = sample(photo, ...project(H, v.toBoard([x, y])));
+    if (c) { data[i] = c[0]; data[i + 1] = c[1]; data[i + 2] = c[2]; } data[i + 3] = 255;
+  }
+  return { data, width: v.width, height: v.height };
+}
+
 export const RESULT = { MISSING: 'missing', PRESENT: 'present', UNSURE: 'unsure' };
 const WHY = { small: '照片里这个元件太小，请靠近一点拍', color: '板子颜色和元件接近，请人工看一眼' };
 

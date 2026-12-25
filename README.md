@@ -77,6 +77,10 @@ npm test
 node src/cli.js build <工程> -o 核对.html
 ```
 
+网页里左右拖动，可以对比照片和工程图：图上该有元件、照片上空着的地方，就是漏焊。
+
+这个网页也能直接换别的工程：把 `.epro2` 文件或 `.eprj3` 工程文件夹，连同照片一起拖进去就出结果，不用再敲命令。双击打开的网页读不了拖进来的文件夹，这时点“选文件夹”。`npm run site` 会生成一个打开就带示例结果的首页，`out/site/index.html`。
+
 或者直接用命令行：
 
 ```shell
@@ -98,6 +102,8 @@ node src/cli.js check <工程> --photo 照片.jpg --json --crops 小图
 ```
 
 拍板本身不调用任何模型，不需要密钥。
+
+[一次完整的运行记录](docs/ai-review.md)：Claude Opus 5.6 事先不知道答案，看完 75 张小图，确认 C4 和 J3 没焊，拿不准的 8 个都有元件，和人工答案一致；10 个看不出方向的，它请人看实物。
 
 ## 四个可运行的案例
 
@@ -170,7 +176,7 @@ node bench/run.mjs --converter out/converter
 node bench/web.mjs --browser "C:/Program Files/Google/Chrome/Application/chrome.exe"
 ```
 
-2026-12-26 在 Windows 的 Chrome 里跑过：49 张照片（不含要手动点角的那张），1241 个元件，结论全部一样。
+2026-12-26 改完网页后，在 Windows 的 Chrome 里又跑过一遍：49 张照片（不含要手动点角的那张），1241 个元件，结论全部一样。
 
 检查一批工程读得对不对，不需要照片：
 

@@ -5,7 +5,7 @@
   "type": "module",
   "bin": { "paiban": "src/cli.js" },
   "engines": { "node": ">=20" },
-  "scripts": { "test": "node --test \"test/*.test.js\"" },
+  "scripts": { "test": "node --test \"test/*.test.js\"", "site": "node src/site.js" },
   "license": "MIT",
   "private": true
 }

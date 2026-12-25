@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildBoard } from '../src/board.js';
-import { loadPcb, openProject, parseContainer, parseLine } from '../src/eprj3.js';
+import { loadPcb, openProject } from '../src/eprj3.js';
 import { arcPoints, flattenPath, homography, project } from '../src/geom.js';
+import { parseContainer, parseLine } from '../src/project.js';
 
 const sampleDir = new URL('../examples/rc-board', import.meta.url).pathname.replace(/^\/(\w:)/, '$1');
 
