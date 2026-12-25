@@ -136,20 +136,30 @@ function backdrop(map, look) {
 }
 
 /**
+ * 照片偏暗时要乘多少倍。板上最亮的是焊盘和白字，拍得正常时接近全白，用它们当参照。
+ * 参照够亮就不动（返回 1）；最多提到 3 倍，再暗的照片里噪点太多，提亮了也不可信。
+ */
+function lift(map, look) {
+  const all = []; for (let k = 0; k < map.kind.length; k++) if (map.kind[k] !== KIND.OUT) all.push(k);
+  const step = Math.max(1, Math.floor(all.length / 20000)), lum = look(all.filter((_, i) => i % step === 0).map(k => project(map.toBoard, [k % map.w + 0.5, Math.floor(k / map.w) + 0.5]))).map(c => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]).sort((a, b) => a - b);
+  const top = lum[Math.floor(0.99 * (lum.length - 1))] ?? 255; return top < 180 ? Math.min(3, 240 / Math.max(1, top)) : 1;
+}
+
+/**
  * 逐个元件判断是否漏焊。只在证据足够时下结论，否则返回 unsure 并说明原因。
  * H 是从板子坐标到照片像素的单应矩阵。slack 是定位可能差多少像素。
  */
 export function inspect(photo, board, H, side = 'top', slack = 1.2) {
-  const map = paintBoard(board, side, { size: 2000, grow: 3 });
-  const [mid, ...near] = [[0, 0], [slack, 0], [-slack, 0], [0, slack], [0, -slack]].map(([x, y]) => judge(photo, board, mul([1, 0, x, 0, 1, y, 0, 0, 1], H), side, map));
+  const map = paintBoard(board, side, { size: 2000, grow: 3 }), gain = lift(map, pts => pts.map(p => sample(photo, ...project(H, p))).filter(Boolean));
+  const [mid, ...near] = [[0, 0], [slack, 0], [-slack, 0], [0, slack], [0, -slack]].map(([x, y]) => judge(photo, board, mul([1, 0, x, 0, 1, y, 0, 0, 1], H), side, map, gain));
   // 定位差一两个像素是常事。挪一点就不成立的结论交给人看。说“有元件”要更严：说错了就没人再去看那个位置。
   const holds = (r, i) => near.every(l => r.result === RESULT.PRESENT ? l[i].result === RESULT.PRESENT : l[i].result !== RESULT.PRESENT);
   return mid.map((r, i) => r.result === RESULT.UNSURE || holds(r, i) ? r : { ...r, result: RESULT.UNSURE, reason: '证据不够清楚，请人工看一眼' });
 }
 
-function judge(photo, board, H, side, map) {
+function judge(photo, board, H, side, map, gain) {
   const rim = outlineOf(board).main, atEdge = c => c.pads.filter(p => p.poly.some(q => rim.some((a, i) => distToSegment(q, a, rim[(i + 1) % rim.length]) < 15))).length > c.pads.length / 2;
-  const look = pts => pts.map(p => sample(photo, ...project(H, p))).filter(Boolean), { colors: whole, base } = boardColors(map, look), behind = backdrop(map, look);
+  const raw = pts => pts.map(p => sample(photo, ...project(H, p))).filter(Boolean), look = gain === 1 ? raw : pts => raw(pts).map(c => c.map(v => Math.min(255, v * gain))), { colors: whole, base } = boardColors(map, look), behind = backdrop(map, look);
   return board.components.filter(c => c.side === side && !c.skip).map(comp => {
     const say = (result, reason, score = null) => ({ id: comp.id, designator: comp.designator, result, reason, score });
     if (comp.frame) return say(RESULT.UNSURE, WHY.frame);
@@ -183,7 +193,8 @@ function judge(photo, board, H, side, map) {
     if (chroma(base) < 9 || base[0] < 18) return say(RESULT.UNSURE, WHY.color, score);
     // 色调偏灰，但大部分点又像板面：两个证据打架，不下结论（黄色灯光下的蓝板子就是这样）。
     if (share < 0.6 && tint > 0.58 && chroma(base) > 20) return say(RESULT.PRESENT, '本体位置没有板子的颜色', score);
-    if (share < 0.6 || tint > 0.4) return say(RESULT.UNSURE, '看不准，请人工看一眼', score);
+    // 提亮会把噪点一起放大，颜色没那么可信，要更像板面才能说漏焊。
+    if (share < 0.6 || tint > (gain > 1 ? 0.3 : 0.4)) return say(RESULT.UNSURE, '看不准，请人工看一眼', score);
     // 真空着的话，焊盘应当是金属色，和旁边的板面不一样；一样说明有东西整个盖住了，或者这块板上根本没有这几个焊盘。
     if (colorDist(pad, mid) < 14) return say(RESULT.UNSURE, '看不到焊盘，请人工看一眼', score);
     // 插件的孔里如果看到的是焊锡，说明已经焊过，只是本体不在设计文件说的位置（例如换成了弯脚排针）。

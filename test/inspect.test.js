@@ -19,6 +19,11 @@ test('案例三：黑色板子看不准时不下结论', () => { const { get } =
 test('换板色、噪点和打光，结果不变', () => {
   for (const [i, o] of [{ mask: 'blue' }, { mask: 'red' }, { noise: 12 }, { light: 0.45 }].entries()) assert.deepEqual(run({ ...o, seed: i + 2, missing: ['R4'] }).get('missing'), ['R4'], JSON.stringify(o));
 });
+test('拍得很暗也能查出漏焊，亮度正常的照片不受影响', () => {
+  const { image, corners } = synthPhoto(board, { width: 800, height: 600, corners: [[100, 80], [700, 60], [727, 533], [73, 513]], missing: ['R2', 'C2'] }), dark = { ...image, data: image.data.map((v, i) => i % 4 === 3 ? v : v * 0.4) };
+  const found = p => inspectWithPoints(p, board, cornerPoints(board), corners).filter(r => r.result === 'missing').map(r => r.designator);
+  assert.deepEqual(found(dark), ['C2', 'R2']); assert.deepEqual(found(image), ['C2', 'R2']);
+});
 test('四角各点偏 4 像素仍然正确', () => { let i = 0; assert.deepEqual(run({ missing: ['R1'] }, board, ([x, y]) => [x + (i++ % 2 ? 4 : -4), y + (i % 3 ? 4 : -4)]).get('missing'), ['R1']); });
 test('照片太小时要求重拍', () => { const { r } = run({ width: 160, height: 120, corners: [[20, 16], [140, 12], [145, 107], [15, 103]] }); assert.ok(r.every(x => x.result === 'unsure' && /太小/.test(x.reason))); });
 test('过半要人工看时给一句总的提示，说对原因', () => {
