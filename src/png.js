@@ -4,7 +4,7 @@ import zlib from 'node:zlib';
 const SIG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
 export function decodePng(buf) {
-  if (!buf.subarray(0, 8).equals(SIG)) throw new Error('命令行只支持 PNG 照片；JPG 请用网页版，或先转成 PNG');
+  if (!buf.subarray(0, 8).equals(SIG)) throw new Error('不是 PNG 文件');
   let width, height, type, palette; const idat = [];
   for (let o = 8; o < buf.length;) {
     const len = buf.readUInt32BE(o), kind = buf.toString('latin1', o + 4, o + 8), d = buf.subarray(o + 8, o + 8 + len);

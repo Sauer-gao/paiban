@@ -52,6 +52,7 @@ kbd{font:inherit;font-size:12px;color:var(--soft)}
     <div id="empty">
       <h2>给焊好的板子拍张照</h2>
       <p>从正上方拍，四个角都要拍到，避开反光。照片只在这个网页里处理，不会上传。</p>
+      <p id="face"></p>
       <div class="row">
         <label class="file main">选择照片<input type="file" accept="image/*"></label>
         <button id="demo" hidden>用示例照片试试</button>
@@ -65,37 +66,76 @@ kbd{font:inherit;font-size:12px;color:var(--soft)}
   </aside>
 </main>
 <script type="application/json" id="data">__DATA__</script>
-<script type="module">
+<script id="lib">
 __LIB__
+</script>
+<script type="module">
 const { board, demo } = JSON.parse(document.getElementById('data').textContent);
 const $ = id => document.getElementById(id), cv = $('photo'), ctx = cv.getContext('2d');
 const MARK = { ok: '没问题', missing: '漏焊', reversed: '焊反', other: '其他问题' };
 const AUTO = { missing: '疑似漏焊', unsure: '要人工看', present: '有元件' };
 const CORNER = ['左上角', '右上角', '右下角', '左下角'];
+const faceName = () => side === 'top' ? '正面' : '背面';
 let side = board.components.some(c => c.side === 'top') ? 'top' : 'bottom';
-let photo = null, bitmap = null, pts = [], stage = 'empty', view = null, flat = null, rows = [], cur = null, drag = -1;
+let intro = '', photo = null, bitmap = null, pts = [], stage = 'empty', view = null, flat = null, lastH = null, rows = [], cur = null, drag = -1, job = 0;
+
+// 找板子要算几秒，放到后台线程里做，页面不会卡住；浏览器不让开后台线程时就在前台算。
+let worker = null;
+try {
+  worker = new Worker(URL.createObjectURL(new Blob([$('lib').textContent + ';onmessage = e => { const [id, ...a] = e.data; let r = null; try { r = align(...a); } catch {} postMessage([id, r]); };'], { type: 'text/javascript' })));
+  worker.onerror = () => { worker = null; };
+} catch { worker = null; }
+const paint = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 30)));
+async function findBoard(hint) {
+  const id = ++job, args = [photo, board, side, hint ?? null], w = worker;
+  if (w) {
+    const r = await new Promise(done => {
+      const got = e => { if (e.data[0] === id) end(e.data[1]); }, bad = () => end(undefined), end = v => { w.removeEventListener('message', got); w.removeEventListener('error', bad); done(v); };
+      w.addEventListener('message', got); w.addEventListener('error', bad); w.postMessage([id, ...args]);
+    });
+    if (r !== undefined) return id === job ? r : 'old';
+  }
+  await paint(); const r = align(...args); return id === job ? r : 'old';
+}
 
 async function open(blob) {
   try { bitmap = await createImageBitmap(blob); } catch { alert('这个文件打不开，请换一张 JPG 或 PNG 照片'); return; }
   const k = Math.min(1, 4000 / Math.max(bitmap.width, bitmap.height)), c = new OffscreenCanvas(Math.round(bitmap.width * k), Math.round(bitmap.height * k));
   const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(bitmap, 0, 0, c.width, c.height);
-  photo = x.getImageData(0, 0, c.width, c.height); bitmap = c; pts = []; align();
+  photo = x.getImageData(0, 0, c.width, c.height); bitmap = c; pts = []; locate();
+}
+async function locate() {
+  show('busy'); cv.width = photo.width; cv.height = photo.height; ctx.drawImage(bitmap, 0, 0);
+  $('hint').textContent = '正在照片里找板子，大约几秒钟…';
+  const r = await findBoard(); if (r === 'old') return;
+  if (r?.sure) return check(r.H);
+  pts = r?.score > 0.4 ? cornerPoints(board, side).map(p => project(r.H, p)) : []; intro = pts.length ? '不太有把握，这是猜的位置。' : '没认出板子在哪，要你帮忙点一下。'; place();
 }
 function show(name) {
   stage = name;
   $('empty').hidden = name !== 'empty'; $('hint').hidden = cv.hidden = $('pick2').hidden = name === 'empty';
   $('side').hidden = $('again').hidden = $('save').hidden = name !== 'check';
 }
-function align() { show('align'); cv.width = photo.width; cv.height = photo.height; drawAlign(); }
+function place() { show('align'); cv.width = photo.width; cv.height = photo.height; drawAlign(); }
 function drawAlign() {
   ctx.drawImage(bitmap, 0, 0);
   const r = Math.max(cv.width, cv.height) / 110;
   ctx.lineWidth = r / 4; ctx.strokeStyle = '#ffcf33'; ctx.fillStyle = 'rgba(255,207,51,.35)';
   if (pts.length > 1) { ctx.beginPath(); pts.forEach((p, i) => ctx[i ? 'lineTo' : 'moveTo'](...p)); if (pts.length === 4) ctx.closePath(); ctx.stroke(); }
   for (const p of pts) { ctx.beginPath(); ctx.arc(...p, r, 0, 7); ctx.fill(); ctx.stroke(); }
-  const face = side === 'top' ? '正面' : '背面';
-  $('hint').innerHTML = pts.length < 4 ? `这是板子的${face}。请点电路板的<b>${CORNER[pts.length]}</b>（按工程里的方向，第 ${pts.length + 1} 个，共 4 个）` : '四个角都点好了，可以拖动微调。 <button class="main" id="go">开始核对</button> <button id="redo">重新点</button>';
-  if ($('go')) { $('go').onclick = check; $('redo').onclick = () => { pts = []; drawAlign(); }; }
+  if (pts.length === 4) { // 把工程里的焊盘画上去，对没对准一眼就能看出来
+    try {
+      const H = homography(cornerPoints(board, side), pts); ctx.strokeStyle = '#25e0ff'; ctx.lineWidth = Math.max(1, r / 9); ctx.beginPath();
+      for (const c of board.components) if (c.side === side) for (const p of c.pads) { p.poly.forEach((q, i) => ctx[i ? 'lineTo' : 'moveTo'](...project(H, q))); ctx.closePath(); }
+      ctx.stroke();
+    } catch { /* 四个点连成一条线时没法画，等用户拖开 */ }
+  }
+  $('hint').innerHTML = pts.length < 4 ? `${intro}这是工程里的${faceName()}，请点电路板的<b>${CORNER[pts.length]}</b>（第 ${pts.length + 1} 个，共 4 个）`
+    : `${intro}蓝线是工程里的焊盘，和照片对得上就开始；对不上就拖动黄点。 <button class="main" id="go">对上了，开始核对</button> <button id="turn">转 90°</button> <button id="redo">重新点</button>`;
+  if ($('go')) {
+    $('go').onclick = confirmPoints; $('turn').onclick = () => { pts = [...pts.slice(1), pts[0]]; drawAlign(); };
+    $('redo').onclick = () => { pts = []; intro = ''; drawAlign(); };
+  }
 }
 const at = e => { const b = cv.getBoundingClientRect(); return [(e.clientX - b.left) * cv.width / b.width, (e.clientY - b.top) * cv.height / b.height]; };
 cv.onpointerdown = e => {
@@ -115,10 +155,13 @@ cv.onpointerdown = e => {
 cv.onpointermove = e => { if (stage === 'align' && drag >= 0) { pts[drag] = at(e); drawAlign(); } };
 cv.onpointerup = () => { drag = -1; };
 
-function check() {
-  let H;
-  try { H = homography(cornerPoints(board, side), pts); } catch (e) { $('hint').textContent = e.message; pts = []; return; }
-  view = makeView(board, side);
+async function confirmPoints() {
+  let H; try { H = homography(cornerPoints(board, side), pts); } catch (e) { $('hint').textContent = e.message; pts = []; return; }
+  show('busy'); $('hint').textContent = '正在对准…';
+  const r = await findBoard(H); if (r !== 'old') check(r?.H ?? H);
+}
+function check(H) {
+  view = makeView(board, side); lastH = H;
   const out = new ImageData(view.width, view.height);
   for (let y = 0; y < view.height; y++) for (let x = 0; x < view.width; x++) {
     const c = sample(photo, ...project(H, view.toBoard([x, y]))), i = (y * view.width + x) * 4;
@@ -128,6 +171,7 @@ function check() {
   const order = { missing: 0, unsure: 1, present: 2 }, byId = new Map(board.components.map(c => [c.id, c]));
   rows = inspect(photo, board, H, side).map(r => ({ ...r, comp: byId.get(r.id), mark: null })).sort((a, b) => order[a.result] - order[b.result]);
   show('check'); cv.width = view.width; cv.height = view.height;
+  if (!rows.length) { $('hint').textContent = `工程里${faceName()}没有要核对的元件。`; $('side').hidden = $('save').hidden = true; ctx.drawImage(flat, 0, 0); return; }
   $('hint').innerHTML = '照片已按工程摆正。红框是疑似漏焊，黄框要人工看，红点是 1 脚。点元件可以放大。';
   select(rows[0]);
 }
@@ -191,17 +235,17 @@ addEventListener('keydown', e => {
 });
 $('save').onclick = () => {
   const q = s => { s = String(s); if (/^[=+\-@]/.test(s)) s = "'" + s; return '"' + s.replaceAll('"', '""') + '"'; };
-  const text = '\ufeff' + [['位号', '值', '封装', '面', '自动判断', '说明', '人工确认'], ...rows.map(r => [r.designator, r.comp.value, r.comp.footprint, side === 'top' ? '正面' : '背面', AUTO[r.result], r.reason, r.mark ? MARK[r.mark] : ''])].map(l => l.map(q).join(',')).join('\r\n');
+  const text = '\ufeff' + [['位号', '值', '封装', '面', '自动判断', '说明', '人工确认'], ...rows.map(r => [r.designator, r.comp.value, r.comp.footprint, faceName(), AUTO[r.result], r.reason, r.mark ? MARK[r.mark] : ''])].map(l => l.map(q).join(',')).join('\r\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' })); a.download = `拍板-${board.title}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 };
-$('again').onclick = align;
+$('again').onclick = () => { intro = ''; pts = cornerPoints(board, side).map(p => project(lastH, p)); place(); };
 document.querySelectorAll('input[type=file]').forEach(i => { i.onchange = () => { if (i.files[0]) open(i.files[0]); i.value = ''; }; });
 addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer.files[0]) open(e.dataTransfer.files[0]); });
 if (new Set(board.components.map(c => c.side)).size > 1) {
-  const f = $('flip'), t = () => { f.textContent = side === 'top' ? '改查背面' : '改查正面'; }; f.hidden = false; t();
-  f.onclick = () => { side = side === 'top' ? 'bottom' : 'top'; t(); photo = null; pts = []; show('empty'); };
+  const f = $('flip'), t = () => { f.textContent = side === 'top' ? '改查背面' : '改查正面'; $('face').textContent = `现在查的是${faceName()}。`; }; f.hidden = false; t();
+  f.onclick = () => { side = side === 'top' ? 'bottom' : 'top'; t(); job++; photo = null; pts = []; show('empty'); };
 }
-if (demo) { $('demo').hidden = false; $('demo').onclick = async () => { const s = atob(demo.png); await open(new Blob([Uint8Array.from(s, c => c.charCodeAt(0))], { type: 'image/png' })); pts = demo.corners.map(p => [...p]); drawAlign(); }; }
+if (demo) { $('demo').hidden = false; $('demo').onclick = async () => { const s = atob(demo); open(new Blob([Uint8Array.from(s, c => c.charCodeAt(0))])); }; }
 </script>
 </body>
 </html>
