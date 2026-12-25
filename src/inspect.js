@@ -1,6 +1,6 @@
 // 照片核对。浏览器和 Node 共用。图像格式统一为 {data: RGBA 字节数组, width, height}。
 import { bbox, homography, project, rotate } from './geom.js';
-import { colorDist, mainColors, shadeDist, toLab } from './color.js';
+import { blendDist, chroma, colorDist, mainColors, middle, shadeDist, tintDist, toLab } from './color.js';
 import { KIND, componentBox, paintBoard } from './raster.js';
 
 /** 摆正后的画布：底面朝人时左右翻转，和照片里看到的一致。 */
@@ -34,28 +34,69 @@ export const RESULT = { MISSING: 'missing', PRESENT: 'present', UNSURE: 'unsure'
 
 const kindAt = (map, p) => { const [x, y] = map.px(p), a = Math.floor(x), b = Math.floor(y); return a < 0 || b < 0 || a >= map.w || b >= map.h ? -1 : b * map.w + a; };
 
+const spans = list => { // 合并重叠的区间
+  const out = []; for (const [a, b] of list.sort((p, q) => p[0] - q[0])) { if (out.length && a <= out.at(-1)[1]) out.at(-1)[1] = Math.max(out.at(-1)[1], b); else out.push([a, b]); } return out;
+};
+
+/**
+ * 元件本体一定会盖住的范围（元件自身坐标系里的若干矩形）。
+ * 有外形数据就用外形；没有就看焊盘排布：本体在两排焊盘之间，同一排引脚之间往往本来就露着板面。
+ */
+function coveredRects(comp) {
+  const local = pts => bbox(pts.map(p => rotate([p[0] - comp.x, p[1] - comp.y], -comp.angle)));
+  if (comp.body.flat().length >= 3) return [local(comp.body.flat())];
+  const pads = comp.pads.map(p => local(p.poly)), b = local(comp.pads.flatMap(p => p.poly)), W = b.maxX - b.minX, H = b.maxY - b.minY;
+  const gaps = l => l.slice(1).map((s, i) => [l[i][1], s[0]]), widest = l => Math.max(0, ...l.map(g => g[1] - g[0]));
+  const gx = gaps(spans(pads.map(p => [p.minX, p.maxX]))), gy = gaps(spans(pads.map(p => [p.minY, p.maxY]))), wx = widest(gx), wy = widest(gy);
+  if (comp.pads.every(p => p.hole) && (!gx.length || !gy.length)) return [b]; // 单排直插，塑料座盖住整排
+  if (Math.max(wx / W, wy / H) < 0.12 && gx.length && gy.length) { // 四边都有引脚：取中间
+    const r = { ...b };
+    for (const p of pads) {
+      if (p.minX - b.minX < 0.04 * W && p.maxX < (b.minX + b.maxX) / 2) r.minX = Math.max(r.minX, p.maxX);
+      if (b.maxX - p.maxX < 0.04 * W && p.minX > (b.minX + b.maxX) / 2) r.maxX = Math.min(r.maxX, p.minX);
+      if (p.minY - b.minY < 0.04 * H && p.maxY < (b.minY + b.maxY) / 2) r.minY = Math.max(r.minY, p.maxY);
+      if (b.maxY - p.maxY < 0.04 * H && p.minY > (b.minY + b.maxY) / 2) r.maxY = Math.min(r.maxY, p.minY);
+    }
+    return r.maxX > r.minX && r.maxY > r.minY ? [r] : [b];
+  }
+  if (!gx.length || !gy.length) { // 只有一排焊盘：本体在丝印框里、焊盘那一排的旁边
+    const s = comp.silk.length ? local(comp.silk.flatMap(l => l.points)) : b, beside = [{ ...s, maxY: b.minY }, { ...s, minY: b.maxY }, { ...s, maxX: b.minX }, { ...s, minX: b.maxX }]
+      .filter(r => r.maxX > r.minX && r.maxY > r.minY).map(r => ({ r, size: (r.maxX - r.minX) * (r.maxY - r.minY) })).sort((p, q) => q.size - p.size)[0];
+    if (gx.length + gy.length > 1 && beside && beside.size > 0.5 * W * H) return [beside.r];
+  }
+  if (!gx.length && !gy.length) return [b];
+  return wx * H >= wy * W ? gx.filter(g => g[1] - g[0] > wx / 2).map(g => ({ ...b, minX: g[0], maxX: g[1] })) : gy.filter(g => g[1] - g[0] > wy / 2).map(g => ({ ...b, minY: g[0], maxY: g[1] }));
+}
+
 /**
  * 元件本体盖住、但焊盘和丝印没盖住的位置。没焊元件时，这里露出的应当是阻焊。
  * edge 是离焊盘、丝印至少要留的距离（mil），照片越模糊留得越多。
  */
 export function gapPoints(comp, map, edge = 0, n = 30) {
-  const area = comp.body.flat().length >= 3 ? comp.body.flat() : comp.pads.flatMap(p => p.poly);
-  const b = bbox(area.map(p => rotate([p[0] - comp.x, p[1] - comp.y], -comp.angle))), pts = [];
+  const pts = [], rects = coveredRects(comp), size = rects.map(b => (b.maxX - b.minX) * (b.maxY - b.minY)), total = size.reduce((a, b) => a + b, 0);
   const bare = p => { const k = kindAt(map, p); return k >= 0 && (map.kind[k] === KIND.MASK || map.kind[k] === KIND.TEXT); };
-  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+  rects.forEach((b, k) => { const nx = Math.max(3, Math.min(90, Math.round(n * Math.sqrt(size[k] / total * (b.maxX - b.minX) / (b.maxY - b.minY))))), ny = Math.max(3, Math.min(90, Math.round(n * n * size[k] / total / nx)));
+  for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
     // 边缘留一点余量，避免对位误差把板面算进来
-    const lx = b.minX + (b.maxX - b.minX) * (0.08 + 0.84 * (i + 0.5) / n), ly = b.minY + (b.maxY - b.minY) * (0.08 + 0.84 * (j + 0.5) / n);
+    const lx = b.minX + (b.maxX - b.minX) * (0.08 + 0.84 * (i + 0.5) / nx), ly = b.minY + (b.maxY - b.minY) * (0.08 + 0.84 * (j + 0.5) / ny);
     const [rx, ry] = rotate([lx, ly], comp.angle), p = [rx + comp.x, ry + comp.y];
     if (bare(p) && (!edge || [[edge, 0], [-edge, 0], [0, edge], [0, -edge]].every(d => bare([p[0] + d[0], p[1] + d[1]])))) pts.push(p);
-  }
-  return { points: pts, cell: 0.84 ** 2 * (b.maxX - b.minX) * (b.maxY - b.minY) / (n * n) };
+  } });
+  return { points: pts, cell: 0.84 ** 2 * total / (n * n) };
+}
+
+/** 焊盘上取色的位置。带孔的焊盘避开孔，取孔外的一圈。 */
+function padPoints(pad) {
+  if (!pad.hole) return [pad.center];
+  const [x, y] = pad.center;
+  return pad.poly.map(([a, b]) => { const d = Math.hypot(a - x, b - y) || 1, k = (d + pad.hole) / 2 / d; return [x + (a - x) * k, y + (b - y) * k]; });
 }
 
 /** 元件周围露出的板面。 */
-function boardPoints(comp, map, reach) {
-  const own = componentBox(comp), step = Math.max(3, reach / 16), pts = [];
+function boardPoints(comp, map, reach, edge) {
+  const own = componentBox(comp), step = Math.max(3, reach / 16), pts = [], bare = p => { const k = kindAt(map, p); return k >= 0 && map.kind[k] === KIND.MASK && !map.part[k]; };
   for (let x = own.minX - reach; x <= own.maxX + reach; x += step) for (let y = own.minY - reach; y <= own.maxY + reach; y += step) {
-    const k = kindAt(map, [x, y]); if (k >= 0 && map.kind[k] === KIND.MASK && !map.part[k]) pts.push([x, y]);
+    if ([[0, 0], [edge, 0], [-edge, 0], [0, edge], [0, -edge]].every(d => bare([x + d[0], y + d[1]]))) pts.push([x, y]);
   }
   return pts;
 }
@@ -65,9 +106,10 @@ function boardColors(map, look) {
   const all = []; for (let k = 0; k < map.kind.length; k++) if (map.kind[k] === KIND.MASK && !map.part[k]) all.push(k);
   const step = Math.max(1, Math.floor(all.length / 4000)), M = map.toBoard;
   const labs = look(all.filter((_, i) => i % step === 0).map(k => project(M, [k % map.w + 0.5, Math.floor(k / map.w) + 0.5]))).map(toLab);
-  if (labs.length < 50) return [];
+  if (labs.length < 50) return { colors: [], base: null };
   const cs = mainColors(labs, 4, 0.05), top = cs.reduce((m, c) => c.share > m.share ? c : m);
-  return cs.filter(c => colorDist(c.lab, top.lab) < 24);
+  const colors = cs.filter(c => colorDist(c.lab, top.lab) < 24);
+  return { colors, base: middle(labs.filter(p => colors.some(c => shadeDist(p, c.lab) < 14))) };
 }
 
 /**
@@ -76,13 +118,14 @@ function boardColors(map, look) {
  */
 export function inspect(photo, board, H, side = 'top') {
   const map = paintBoard(board, side, { size: 2000, grow: 3 });
-  const look = pts => pts.map(p => sample(photo, ...project(H, p))).filter(Boolean), whole = boardColors(map, look);
+  const look = pts => pts.map(p => sample(photo, ...project(H, p))).filter(Boolean), { colors: whole, base } = boardColors(map, look);
   return board.components.filter(c => c.side === side && !c.skip).map(comp => {
     const say = (result, reason, score = null) => ({ id: comp.id, designator: comp.designator, result, reason, score });
     const o = project(H, [comp.x, comp.y]), a = project(H, [comp.x + 10, comp.y]), b = project(H, [comp.x, comp.y + 10]);
     const pxPerMil = Math.sqrt(Math.abs((a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]))) / 10;
-    if (gapPoints(comp, map).points.length < 20) return say(RESULT.UNSURE, '元件下面几乎全是焊盘，没有可比较的板面');
-    const gap = gapPoints(comp, map, 1 / pxPerMil);
+    if (gapPoints(comp, map).points.length < 20) return say(RESULT.UNSURE, '元件下面几乎全是焊盘和丝印，没有可比较的板面');
+    // 离焊盘越远越干净，所以先要求远一点，不够再放宽。
+    let gap; for (const px of [3, 2, 1]) { gap = gapPoints(comp, map, px / pxPerMil); if (gap.points.length >= 20 && gap.points.length * gap.cell * pxPerMil ** 2 >= 30) break; }
     if (gap.points.length < 10 || gap.points.length * gap.cell * pxPerMil ** 2 < 14) return say(RESULT.UNSURE, '照片里这个元件太小，请靠近一点拍');
 
     const seen = look(gap.points);
@@ -90,19 +133,23 @@ export function inspect(photo, board, H, side = 'top') {
 
     let ref = [];
     for (const reach of [70, 140, 280]) {
-      ref = look(boardPoints(comp, map, reach)).map(toLab).filter(p => whole.some(c => shadeDist(p, c.lab) < 14));
+      ref = look(boardPoints(comp, map, reach, 1.5 / pxPerMil)).map(toLab).filter(p => whole.some(c => shadeDist(p, c.lab) < 14));
       if (ref.length >= 60) break;
     }
     const colors = ref.length >= 60 ? mainColors(ref) : whole;
     if (!colors.length) return say(RESULT.UNSURE, '周围没有露出的板面可以比较');
     const main = colors.reduce((m, c) => c.share > m.share ? c : m), limit = Math.max(8, Math.min(14, 2.5 * main.spread));
-    const share = seen.map(toLab).filter(p => colors.some(c => shadeDist(p, c.lab) < limit)).length / seen.length;
-    const score = Math.round(share * 100) / 100;
+    const labs = seen.map(toLab), part = f => labs.filter(p => colors.some(c => f(p, c.lab) < limit)).length / labs.length;
+    const metal = look(comp.pads.flatMap(padPoints)).map(toLab), mid = middle(labs), pad = metal.length ? middle(metal) : [70, 0, 0];
+    const share = part((p, c) => blendDist(p, c, pad, 0.4)), tint = tintDist(mid, base), score = Math.round(share * 100) / 100;
     if (share < 0.35) return say(RESULT.PRESENT, '本体位置的颜色和板面明显不同', score);
     // 黑板或白板上，元件本体可能和板面同色，不能凭颜色说漏焊。
-    if (Math.hypot(main.lab[1], main.lab[2]) < 9) return say(RESULT.UNSURE, '板子颜色和元件接近，请人工看一眼', score);
-    if (share > 0.7) return say(RESULT.MISSING, '本体位置露出了板面', score);
-    return say(RESULT.UNSURE, '看不准，请人工看一眼', score);
+    if (chroma(base) < 9) return say(RESULT.UNSURE, '板子颜色和元件接近，请人工看一眼', score);
+    if (tint > 0.58) return say(RESULT.PRESENT, '本体位置没有板子的颜色', score);
+    if (share < 0.6 || tint > 0.4) return say(RESULT.UNSURE, '看不准，请人工看一眼', score);
+    // 真空着的话，焊盘应当是金属色，和旁边的板面不一样；一样说明有东西整个盖住了，或者这块板上根本没有这几个焊盘。
+    if (colorDist(pad, mid) < 14) return say(RESULT.UNSURE, '看不到焊盘，请人工看一眼', score);
+    return say(RESULT.MISSING, '本体位置露出了板面', score);
   });
 }
 
