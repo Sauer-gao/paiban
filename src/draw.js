@@ -10,11 +10,12 @@ const boxLine = (b, m) => [[b.minX - m, b.minY - m], [b.maxX + m, b.minY - m], [
 /** 1 脚。没有数字 1 时认常见的极性标记。 */
 const pin1 = c => c.pads.find(p => p.num === '1') ?? c.pads.find(p => /^(A1|K|\+)$/.test(p.num));
 
-/** 整块板：照片按工程摆正，红框疑似漏焊，黄框要人工看，绿框有元件。 */
-export function drawResult(photo, board, H, side, results) {
+/** 整块板：照片按工程摆正，红框疑似漏焊，黄框要人工看，绿框有元件。spots 是建议补拍的几块，画成蓝框。 */
+export function drawResult(photo, board, H, side, results, spots = []) {
   const v = makeView(board, side), img = flatten(photo, board, H, side), by = new Map(board.components.map(c => [c.id, c]));
   const order = ['present', 'unsure', 'missing'], width = Math.max(3, v.width / 450);
   for (const r of [...results].sort((a, b) => order.indexOf(a.result) - order.indexOf(b.result))) strokeLine(v.width, v.height, boxLine(componentBox(by.get(r.id)), 20).map(v.toPx), width, pen(img, COLOR[r.result]));
+  for (const s of spots) strokeLine(v.width, v.height, boxLine(s.box, 0).map(v.toPx), width, pen(img, [64, 200, 255]));
   return img;
 }
 

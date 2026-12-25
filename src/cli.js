@@ -4,6 +4,7 @@ import { parseArgs } from 'node:util';
 import path from 'node:path';
 import { align } from './align.js';
 import { buildBoard } from './board.js';
+import { addCloseup, closeupBase, suggest, whereabouts } from './closeup.js';
 import { drawPart, drawResult } from './draw.js';
 import { loadPcb, openProject } from './eprj3.js';
 import { homography, project as toPhoto } from './geom.js';
@@ -33,6 +34,7 @@ const HELP = `拍板 PaiBan：焊完拍张照，对着嘉立创EDA 工程逐个�
   --points "x,y x,y x,y x,y"
                    check：自动找不准时手动给四个点，是板框在照片里的
                    左上、右上、右下、左下角（像素，按工程里的方向）
+  --closeup 特写   check：补一张靠近拍的照片，自动对上位置，更新那一片的结论；可以写多次
   --missing R1,C2  synth：假装这些元件没焊
   --mask black     synth：板子颜色 green / blue / red / black / white
   --photo 照片     build：把这张照片附在网页里当示例
@@ -47,7 +49,7 @@ const list = s => s ? s.split(',').map(x => x.trim()).filter(Boolean) : [];
 
 function main() {
   const { values: o, positionals: [cmd, target] } = parseArgs({ allowPositionals: true, options: {
-    out: { type: 'string', short: 'o' }, pcb: { type: 'string' }, side: { type: 'string', default: 'top' }, photo: { type: 'string' }, points: { type: 'string' },
+    out: { type: 'string', short: 'o' }, pcb: { type: 'string' }, side: { type: 'string', default: 'top' }, photo: { type: 'string' }, points: { type: 'string' }, closeup: { type: 'string', multiple: true },
     json: { type: 'boolean' }, crops: { type: 'string' }, all: { type: 'boolean' }, missing: { type: 'string' }, mask: { type: 'string', default: 'green' }, demo: { type: 'string' }, help: { type: 'boolean', short: 'h' } } });
   if (o.help || !cmd) { console.log(HELP); return cmd || o.help ? 0 : 2; }
   if (!['info', 'build', 'check', 'synth'].includes(cmd)) throw new Error(`没有 ${cmd} 这个命令，用 --help 看用法`);
@@ -80,19 +82,28 @@ function main() {
       return 3;
     }
     if (hint && !found.sure) console.error('注意：你给的四个角和工程对得不太上，下面的结论可能不准。请用 -o 存一张图，看框有没有落在元件上。');
-    const by = new Map(board.components.map(c => [c.id, c])), res = inspect(photo, board, H, o.side).map(r => ({ ...r, value: by.get(r.id).value, footprint: by.get(r.id).footprint }));
+    const by = new Map(board.components.map(c => [c.id, c])), shots = []; let res = inspect(photo, board, H, o.side);
+    if (o.closeup) {
+      const base = closeupBase(photo, board, H);
+      for (const f of o.closeup) { const img = readPhoto(f), r = addCloseup(base, img, board, o.side, res); res = r.results; shots.push({ file: f, sure: r.sure, score: r.score, changed: r.changed.map(i => by.get(i).designator), img, H: r.H }); }
+    }
+    res = res.map(r => ({ ...r, value: by.get(r.id).value, footprint: by.get(r.id).footprint })); const spots = suggest(board, res, o.side);
+    const closest = c => shots.filter(s => s.H && [c.pads[0], c.pads.at(-1)].every(p => { const [x, y] = toPhoto(s.H, p.center); return x > 0 && y > 0 && x < s.img.width && y < s.img.height; })).at(-1);
     const n = k => res.filter(r => r.result === k).length;
-    if (o.out) fs.writeFileSync(o.out, encodePng(drawResult(photo, board, H, o.side, res)));
+    if (o.out) fs.writeFileSync(o.out, encodePng(drawResult(photo, board, H, o.side, res, spots)));
     if (o.crops) {
       fs.mkdirSync(o.crops, { recursive: true });
-      for (const r of res) if (o.all || r.result !== 'present') { r.crop = path.join(o.crops, r.designator.replace(/[^\w.+-]/g, '_') + '.png'); fs.writeFileSync(r.crop, encodePng(drawPart(photo, board, H, o.side, by.get(r.id)))); }
+      for (const r of res) if (o.all || r.result !== 'present') { r.crop = path.join(o.crops, r.designator.replace(/[^\w.+-]/g, '_') + '.png'); const c = by.get(r.id), s = closest(c); fs.writeFileSync(r.crop, encodePng(drawPart(s?.img ?? photo, board, s?.H ?? H, o.side, c))); }
     }
-    if (o.json) console.log(JSON.stringify({ ...head, summary: { total: res.length, missing: n('missing'), unsure: n('unsure'), present: n('present') }, advice: advice(res), results: res }, null, 2));
+    if (o.json) console.log(JSON.stringify({ ...head, summary: { total: res.length, missing: n('missing'), unsure: n('unsure'), present: n('present') }, advice: advice(res), closeups: shots.map(({ img, H: _, ...s }) => s), suggest: spots.map(s => ({ where: whereabouts(board, s.box, o.side), parts: s.ids.map(i => by.get(i).designator) })), results: res }, null, 2));
     else {
       const T = { missing: '疑似漏焊', unsure: '要人工看', present: '有元件' };
       const tip = advice(res); if (tip) console.log('注意：' + tip + '\n');
+      for (const s of shots) console.log(s.sure ? `特写 ${s.file}：对上了，${s.changed.length ? '更新了 ' + s.changed.join(' ') : '没有要改的结论'}。` : `特写 ${s.file}：没对上，没有用。请拍清楚一点，让周围的字和元件也拍进来，别用手挡住。`);
+      if (shots.length) console.log('');
       res.forEach(r => console.log([r.designator, T[r.result], r.reason].join('\t')));
       console.log(`\n共 ${res.length} 个：疑似漏焊 ${n('missing')}，要人工看 ${n('unsure')}，有元件 ${n('present')}。方向和虚焊请用网页人工核对。`);
+      if (spots.length) console.log(`\n靠近补拍这 ${spots.length} 处，能看清更多（加上 --closeup 照片 再跑一次）：\n` + spots.map((s, i) => `${i + 1}. ${whereabouts(board, s.box, o.side)}：${s.ids.map(i => by.get(i).designator).join(' ')}`).join('\n'));
     }
     return n('missing') ? 1 : 0;
   }

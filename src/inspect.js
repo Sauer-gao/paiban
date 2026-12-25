@@ -41,7 +41,7 @@ export function flatten(photo, board, H, side = 'top') {
 }
 
 export const RESULT = { MISSING: 'missing', PRESENT: 'present', UNSURE: 'unsure' };
-const WHY = { small: '照片里这个元件太小，请靠近一点拍', color: '板子颜色和元件接近，请人工看一眼' };
+export const WHY = { small: '照片里这个元件太小，请靠近一点拍', color: '板子颜色和元件接近，请人工看一眼', frame: '里面还有别的元件，像是插座或外框，请人工看一眼', noBoard: '元件下面几乎全是焊盘和丝印，没有可比较的板面', edge: '焊盘贴着板边，本体可能伸在板外，请人工看一眼' };
 
 const kindAt = (map, p) => { const [x, y] = map.px(p), a = Math.floor(x), b = Math.floor(y); return a < 0 || b < 0 || a >= map.w || b >= map.h ? -1 : b * map.w + a; };
 
@@ -137,11 +137,11 @@ function backdrop(map, look) {
 
 /**
  * 逐个元件判断是否漏焊。只在证据足够时下结论，否则返回 unsure 并说明原因。
- * H 是从板子坐标到照片像素的单应矩阵。
+ * H 是从板子坐标到照片像素的单应矩阵。slack 是定位可能差多少像素。
  */
-export function inspect(photo, board, H, side = 'top') {
+export function inspect(photo, board, H, side = 'top', slack = 1.2) {
   const map = paintBoard(board, side, { size: 2000, grow: 3 });
-  const [mid, ...near] = [[0, 0], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]].map(([x, y]) => judge(photo, board, mul([1, 0, x, 0, 1, y, 0, 0, 1], H), side, map));
+  const [mid, ...near] = [[0, 0], [slack, 0], [-slack, 0], [0, slack], [0, -slack]].map(([x, y]) => judge(photo, board, mul([1, 0, x, 0, 1, y, 0, 0, 1], H), side, map));
   // 定位差一两个像素是常事。挪一点就不成立的结论交给人看。说“有元件”要更严：说错了就没人再去看那个位置。
   const holds = (r, i) => near.every(l => r.result === RESULT.PRESENT ? l[i].result === RESULT.PRESENT : l[i].result !== RESULT.PRESENT);
   return mid.map((r, i) => r.result === RESULT.UNSURE || holds(r, i) ? r : { ...r, result: RESULT.UNSURE, reason: '证据不够清楚，请人工看一眼' });
@@ -152,10 +152,10 @@ function judge(photo, board, H, side, map) {
   const look = pts => pts.map(p => sample(photo, ...project(H, p))).filter(Boolean), { colors: whole, base } = boardColors(map, look), behind = backdrop(map, look);
   return board.components.filter(c => c.side === side && !c.skip).map(comp => {
     const say = (result, reason, score = null) => ({ id: comp.id, designator: comp.designator, result, reason, score });
-    if (comp.frame) return say(RESULT.UNSURE, '里面还有别的元件，像是插座或外框，请人工看一眼');
+    if (comp.frame) return say(RESULT.UNSURE, WHY.frame);
     const o = project(H, [comp.x, comp.y]), a = project(H, [comp.x + 10, comp.y]), b = project(H, [comp.x, comp.y + 10]);
     const pxPerMil = Math.sqrt(Math.abs((a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]))) / 10;
-    if (gapPoints(comp, map).points.length < 20) return say(RESULT.UNSURE, '元件下面几乎全是焊盘和丝印，没有可比较的板面');
+    if (gapPoints(comp, map).points.length < 20) return say(RESULT.UNSURE, WHY.noBoard);
     // 离焊盘越远越干净，所以先要求远一点，不够再放宽。
     let gap; for (const px of [3, 2, 1]) { gap = gapPoints(comp, map, px / pxPerMil); if (gap.points.length >= 20 && gap.points.length * gap.cell * pxPerMil ** 2 >= 30) break; }
     if (gap.points.length < 10 || gap.points.length * gap.cell * pxPerMil ** 2 < 14) return say(RESULT.UNSURE, WHY.small);
@@ -189,7 +189,7 @@ function judge(photo, board, H, side, map) {
     // 插件的孔里如果看到的是焊锡，说明已经焊过，只是本体不在设计文件说的位置（例如换成了弯脚排针）。
     const through = comp.pads.filter(p => p.hole), filled = through.filter(p => { const c = look([p.center])[0], ring = look(padPoints(p)).map(toLab); return c && ring.length && toLab(c)[0] > middle(ring)[0] - 12 && !(behind && colorDist(toLab(c), behind) < 15); });
     if (through.length && filled.length > through.length / 2) return say(RESULT.UNSURE, '孔里像是有焊锡，请人工看一眼', score);
-    if (!through.length && atEdge(comp)) return say(RESULT.UNSURE, '焊盘贴着板边，本体可能伸在板外，请人工看一眼', score);
+    if (!through.length && atEdge(comp)) return say(RESULT.UNSURE, WHY.edge, score);
     return say(RESULT.MISSING, '本体位置露出了板面', score);
   });
 }

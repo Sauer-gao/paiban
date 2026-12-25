@@ -1,0 +1,18 @@
+{
+  "rule": "tune 用来调代码；hold 是没拿来调的。模拟：高清原图缩小当整板照，按建议从原图里裁特写。real 是同一块板子另外拍的真照片，用来看能不能对上。",
+  "tune": ["spy", "audio", "scale", "soil", "srelay", "sdigi", "sli", "emg", "relay", "c5", "motor", "airq"],
+  "hold": ["lora", "mp3", "encoderbare", "slcd", "slogic", "susbc", "srpi", "mux54", "olimex", "echo8", "pmux", "fabgl", "stm32"],
+  "real": [
+    {"name":"lora","side":"top","file":"docs/assets/img/26060-LoRaWAN-Action-4.jpg"},
+    {"name":"lora","side":"top","file":"docs/assets/img/26060-LoRaWAN-Boot1.jpg"},
+    {"name":"lora","side":"top","file":"docs/assets/img/26060-LoRaWAN-Boot2.jpg"},
+    {"name":"lora","side":"top","file":"docs/assets/img/26060-LoRaWAN-Boot3.jpg"},
+    {"name":"lora","side":"top","file":"docs/assets/img/26060-LoRaWAN-QwiicBoard.jpg"},
+    {"name":"neo","side":"top","file":"docs/assets/img/GPS-24114-NEO-F10N-ESP32_Jumper_Wire_IoT_RedBoard_Arduino.jpg"},
+    {"name":"neo","side":"bottom","file":"docs/assets/img/GPS-24114-NEO-F10N-Cut_TX_RX_Traces.jpg"},
+    {"name":"neo","side":"bottom","file":"docs/assets/img/GPS-24114-NEO-F10N-Solder_Header_Pins.jpg"},
+    {"name":"soil","side":"top","file":"docs/assets/img/Soil_Moisture_Sensor-Qwiic_Assembly.jpg"},
+    {"name":"nav","side":"top","file":"docs/assets/img/PRT-27576_Qwiic_Navigation_Switch_ESP32_PCA9554_IO_Expande.jpg"},
+    {"name":"nav","side":"top","file":"docs/assets/img/PRT-27576_Qwiic_Navigation_Switch_ESP32_PCA9554_IO_Expander_Interrupt.jpg.jpg"}
+  ]
+}

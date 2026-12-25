@@ -2,9 +2,9 @@
 //
 // 做法：先按工程画一张“哪里该露出阻焊”的样板（焊盘、丝印、孔不是阻焊，元件本体不确定），
 // 再把照片换算成“每个像素像不像阻焊颜色”，让两张图对上。只看阻焊，所以少焊几个元件不影响定位。
-import { bbox, homography, mul, project } from './geom.js';
+import { bbox, homography, inverse, mul, project } from './geom.js';
 import { colorDist, mainColors, toLab } from './color.js';
-import { KIND, outlineOf, paintBoard } from './raster.js';
+import { KIND, fillPolygon, outlineOf, paintBoard } from './raster.js';
 
 /** 缩小图片（取平均）。返回的 k 是新尺寸 / 原尺寸。 */
 export function shrink(img, max) {
@@ -85,26 +85,26 @@ function solveSym(A, b, n) {
   return b;
 }
 
-/** 细调：反复求一个小的单应修正，使照片和样板的差最小。 */
-function refine(map, H, t, r, steps) {
+/** 细调：反复求一个小的单应修正，使照片和样板的差最小。n 是 6 时只调平移、转角和拉伸，不动远近。 */
+function refine(map, H, t, r, steps, n = 8) {
   const { w, h, W } = t, T = t.BT[r], kx = t.toUnit[0]; let best = { H, s: scoreAt(map, H, t, r) };
   for (let it = 0; it < steps; it++) {
-    const L = masked(warp(map, H, t), t, r); let n = 0, sl = 0, st = 0, slt = 0, stt = 0;
-    for (let i = 0; i < L.length; i++) { n += W[i]; sl += W[i] * L[i]; st += W[i] * T[i]; slt += W[i] * L[i] * T[i]; stt += W[i] * T[i] * T[i]; }
-    const g = (slt - sl * st / n) / (stt - st * st / n || 1); if (!(g > 0.02)) break;
-    const o = (sl - g * st) / n, A = Array.from({ length: 8 }, () => new Float64Array(8)), b = new Float64Array(8), J = new Float64Array(8);
+    const L = masked(warp(map, H, t), t, r); let m = 0, sl = 0, st = 0, slt = 0, stt = 0;
+    for (let i = 0; i < L.length; i++) { m += W[i]; sl += W[i] * L[i]; st += W[i] * T[i]; slt += W[i] * L[i] * T[i]; stt += W[i] * T[i] * T[i]; }
+    const g = (slt - sl * st / m) / (stt - st * st / m || 1); if (!(g > 0.02)) break;
+    const o = (sl - g * st) / m, A = Array.from({ length: n }, () => new Float64Array(n)), b = new Float64Array(n), J = new Float64Array(8);
     for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
       const i = y * w + x, k = W[i]; if (!k) continue;
       const gx = (L[i + 1] - L[i - 1]) / 2 / kx, gy = (L[i + w] - L[i - w]) / 2 / kx, e = g * T[i] + o - L[i];
       const X = kx * (x + 0.5) + t.toUnit[2], Y = kx * (y + 0.5) + t.toUnit[5], q = -(gx * X + gy * Y);
       J[0] = gx * X; J[1] = gx * Y; J[2] = gx; J[3] = gy * X; J[4] = gy * Y; J[5] = gy; J[6] = q * X; J[7] = q * Y;
-      for (let a = 0; a < 8; a++) { const v = k * J[a]; b[a] += v * e; for (let c = a; c < 8; c++) A[a][c] += v * J[c]; }
+      for (let a = 0; a < n; a++) { const v = k * J[a]; b[a] += v * e; for (let c = a; c < n; c++) A[a][c] += v * J[c]; }
     }
-    let trace = 0; for (let a = 0; a < 8; a++) trace += A[a][a];
-    for (let a = 0; a < 8; a++) { for (let c = 0; c < a; c++) A[a][c] = A[c][a]; A[a][a] += 1e-3 * trace / 8 + 1e-9; }
-    const d = solveSym(A, b, 8); if (!d) break;
+    let trace = 0; for (let a = 0; a < n; a++) trace += A[a][a];
+    for (let a = 0; a < n; a++) { for (let c = 0; c < a; c++) A[a][c] = A[c][a]; A[a][a] += 1e-3 * trace / n + 1e-9; }
+    const d = solveSym(A, b, n); if (!d) break;
     const big = Math.max(...d.map(Math.abs)), lim = 0.08, f = big > lim ? lim / big : 1;
-    H = mul(H, [1 + f * d[0], f * d[1], f * d[2], f * d[3], 1 + f * d[4], f * d[5], f * d[6], f * d[7], 1]);
+    H = mul(H, [1 + f * d[0], f * d[1], f * d[2], f * d[3], 1 + f * d[4], f * d[5], f * (d[6] ?? 0), f * (d[7] ?? 0), 1]);
     const s = scoreAt(map, H, t, r); if (s > best.s) best = { H, s };
     if (big < 2e-4) break;
   }
@@ -335,4 +335,30 @@ export function align(photo, board, side = 'top', hint = null) {
   const win = finish(ends[0]); if (!win) return null;
   const second = ends[1] && far(ends[0].at, ends[1].at) > 12 ? ends[1].s : 0;
   return { ...win, sure: win.score > 0.65 && win.score - second > 0.08, rival: Math.round(second * 1000) / 1000 };
+}
+
+/**
+ * 特写和工程图细对。H 是大致位置（板子坐标 → 特写像素），只拿特写拍到的那一块来比，只许小范围微调。
+ * 返回 { H, score, before, moved }：score 是样板和照片的相关系数，before 是微调以前的，moved 是挪了多少（占特写长边的比例）。
+ */
+export function matchTemplate(close, board, side, H) {
+  const W = close.width, h = close.height, G = inverse(H), quad = [[0, 0], [W, 0], [W, h], [0, h]].map(p => project(G, p)), b = bbox(quad), { minX, minY, maxX, maxY } = board.box;
+  const box = { minX: Math.max(minX, b.minX), minY: Math.max(minY, b.minY), maxX: Math.min(maxX, b.maxX), maxY: Math.min(maxY, b.maxY) }; if (!(Math.min(box.maxX - box.minX, box.maxY - box.minY) > 20)) return null;
+  const t = prepare(partTemplate(board, side, box, quad, 420), [4, 2, 1]), img = shrink(close, 1100), lab = labImage(img), start = scaleH(boardToUnit(H, t), img.k);
+  let best = null;
+  for (const colors of maskOptions(img, lab, start, t)) { const map = likeness(img, lab, colors); let cur = { H: start }; for (const r of [4, 2, 1]) cur = refine(map, cur.H, t, r, 8, 6); const before = scoreAt(map, start, t, 1), s = Math.max(before, cur.s); if (!best || s > best.s) best = { s, before, H: cur.H, after: cur.s }; }
+  if (!best) return null;
+  const out = unitToBoard(scaleH(best.H, 1 / img.k), t), moved = Math.max(...[[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]].map(([x, y]) => { const p = [x * W, y * h], q = project(out, project(G, p)); return Math.hypot(q[0] - p[0], q[1] - p[1]); })) / Math.max(W, h);
+  const use = moved < 0.015 && best.after > best.before, three = v => Math.round(v * 1000) / 1000;
+  return { H: use ? out : H, score: three(use ? best.after : best.before), before: three(best.before), moved: three(moved), use };
+}
+/** 板子一部分的样板。quad 是特写四角在板子上的位置，拍不到的地方不参与比较。 */
+function partTemplate(board, side, box, quad, size) {
+  const long = Math.max(box.maxX - box.minX, box.maxY - box.minY), all = Math.max(board.box.maxX - board.box.minX, board.box.maxY - board.box.minY), full = makeTemplate(board, side, Math.round(size * all / long)), M = inverse(full.toUnit);
+  const px = p => project(M, [(p[0] - full.cx) / full.R, (p[1] - full.cy) / full.R]), c = bbox([[box.minX, box.minY], [box.maxX, box.maxY]].map(px)), m = Math.round(0.03 * size), x0 = Math.max(0, Math.floor(c.minX) - m), y0 = Math.max(0, Math.floor(c.minY) - m), w = Math.min(full.w, Math.ceil(c.maxX) + m) - x0, h = Math.min(full.h, Math.ceil(c.maxY) + m) - y0;
+  const inside = new Uint8Array(w * h), mid = [0, 1].map(k => quad.reduce((s, p) => s + p[k], 0) / 4); fillPolygon(w, h, quad.map(p => { const [x, y] = px([mid[0] + (p[0] - mid[0]) * 0.97, mid[1] + (p[1] - mid[1]) * 0.97]); return [x - x0, y - y0]; }), i => { inside[i] = 1; });
+  const T = new Float32Array(w * h), W = new Float32Array(w * h), bare = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x, j = (y + y0) * full.w + x + x0; T[i] = full.T[j]; W[i] = inside[i] ? full.W[j] : 0; if (T[i] && W[i] === 1) bare.push(i); }
+  const cx = (box.minX + box.maxX) / 2, cy = (box.minY + box.maxY) / 2, R = long / 2, toBoard = mul(mul([full.R, 0, full.cx, 0, full.R, full.cy, 0, 0, 1], full.toUnit), [1, 0, x0, 0, 1, y0, 0, 0, 1]);
+  return { T, W, bare, w, h, toUnit: mul([1 / R, 0, -cx / R, 0, 1 / R, -cy / R, 0, 0, 1], toBoard), cx, cy, R };
 }
