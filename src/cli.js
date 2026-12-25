@@ -85,7 +85,7 @@ function main() {
     const by = new Map(board.components.map(c => [c.id, c])), shots = []; let res = inspect(photo, board, H, o.side);
     if (o.closeup) {
       const base = closeupBase(photo, board, H);
-      for (const f of o.closeup) { const img = readPhoto(f), r = addCloseup(base, img, board, o.side, res); res = r.results; shots.push({ file: f, sure: r.sure, score: r.score, changed: r.changed.map(i => by.get(i).designator), img, H: r.H }); }
+      for (const f of o.closeup) { const img = readPhoto(f), r = addCloseup(base, img, board, o.side, res); res = r.results; shots.push({ file: f, sure: r.sure, score: r.score, changed: r.changed.map(i => by.get(i).designator), far: r.far.map(i => by.get(i).designator), img, H: r.H }); }
     }
     res = res.map(r => ({ ...r, value: by.get(r.id).value, footprint: by.get(r.id).footprint })); const spots = suggest(board, res, o.side);
     const closest = c => shots.filter(s => s.H && [c.pads[0], c.pads.at(-1)].every(p => { const [x, y] = toPhoto(s.H, p.center); return x > 0 && y > 0 && x < s.img.width && y < s.img.height; })).at(-1);
@@ -99,7 +99,7 @@ function main() {
     else {
       const T = { missing: '疑似漏焊', unsure: '要人工看', present: '有元件' };
       const tip = advice(res); if (tip) console.log('注意：' + tip + '\n');
-      for (const s of shots) console.log(s.sure ? `特写 ${s.file}：对上了，${s.changed.length ? '更新了 ' + s.changed.join(' ') : '没有要改的结论'}。` : `特写 ${s.file}：没对上，没有用。请拍清楚一点，让周围的字和元件也拍进来，别用手挡住。`);
+      for (const s of shots) console.log(s.sure ? `特写 ${s.file}：对上了，${s.changed.length ? '更新了 ' + s.changed.join(' ') : '没有元件因此改结论'}。` + (s.far.length ? `但还不够近，这些还是看不清：${s.far.join(' ')}。请再靠近拍。` : '') : `特写 ${s.file}：没对上，没有用。请拍清楚一点，让周围的字和元件也拍进来，别用手挡住。`);
       if (shots.length) console.log('');
       res.forEach(r => console.log([r.designator, T[r.result], r.reason].join('\t')));
       console.log(`\n共 ${res.length} 个：疑似漏焊 ${n('missing')}，要人工看 ${n('unsure')}，有元件 ${n('present')}。方向和虚焊请用网页人工核对。`);

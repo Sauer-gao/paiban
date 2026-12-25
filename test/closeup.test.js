@@ -38,6 +38,11 @@ test('特写自动对上位置，误差不到 8 mil；补拍后拿不准的变�
 test('别的板子的照片不收，结论原样不动', () => {
   const other = buildBoard(loadPcb(openProject(path.join(root, 'rc-board')))), r = addCloseup(base, synthPhoto(other).image, board, 'top', first); assert.equal(r.sure, false); assert.deepEqual(r.results, first); assert.deepEqual(r.changed, []);
 });
+test('特写拍得不够近时，说出哪些元件还是看不清', () => {
+  const r = addCloseup(base, shrink(photo, 520), board, 'top', first), unsure = new Set(r.results.filter(x => x.result === 'unsure').map(x => x.id)); assert.ok(r.sure);
+  assert.ok(r.far.length > 0); for (const i of r.far) assert.ok(unsure.has(i));
+  const near = addCloseup(base, shoot(photo, H, suggest(board, first)[0].box, 'near').img, board, 'top', first); assert.ok(near.far.length < r.far.length);
+});
 test('命令行：--closeup 更新结论，没对上的会说明', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'paiban-')), f = x => path.join(tmp, x), spot = suggest(board, first)[0];
   fs.writeFileSync(f('整板.png'), encodePng(small)); fs.writeFileSync(f('特写.png'), encodePng(shoot(photo, H, spot.box, 'cli').img)); fs.writeFileSync(f('空白.png'), encodePng({ width: 300, height: 200, data: new Uint8ClampedArray(240000).fill(255) }));

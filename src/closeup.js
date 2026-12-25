@@ -150,20 +150,25 @@ function inspectCloseup(close, board, H, side, results) {
   const k = Math.min(1, 3.2 / (edgeWidth(close) ?? 3.2)); if (k < 0.85) { const img = shrink(close, Math.round(k * Math.max(close.width, close.height))); H = at(img.k, H); close = img; }
   const size = Math.max(close.width, close.height), seen = new Map(inspect(close, board, H, side, Math.max(1.2, 0.003 * size)).map(r => [r.id, r])), by = new Map(board.components.map(c => [c.id, c])), m = 0.01 * size;
   const whole = c => { const b = componentBox(c); return [[b.minX, b.minY], [b.maxX, b.minY], [b.maxX, b.maxY], [b.minX, b.maxY]].map(p => project(H, p)).every(([x, y]) => x > m && y > m && x < close.width - m && y < close.height - m); };
-  return results.map(r => {
+  const far = [], now = results.map(r => {
     const s = seen.get(r.id); if (!s || !whole(by.get(r.id))) return r;
+    if (s.reason === WHY.small && r.result === RESULT.UNSURE) far.push(r.id);
     if (s.result === RESULT.UNSURE) return r.result === RESULT.UNSURE && s.reason !== WHY.small ? { ...s, closeup: true } : r; // 拍近了还是拿不准，就写拍近以后的原因
     if (s.result === r.result) return r;
     if (r.result === RESULT.UNSURE) return { ...s, closeup: true };
     return { ...r, result: RESULT.UNSURE, reason: '整板照片和特写的结论相反，请人工看一眼', closeup: true };
   });
+  return { now, far };
 }
 
-/** 收下一张特写：对位置，对上了就更新结论。返回 { sure, pairs, score, H, results, changed }，changed 是变了结论的元件。 */
+/**
+ * 收下一张特写：对位置，对上了就更新结论。返回 { sure, pairs, score, H, results, changed, far }。
+ * changed 是变了结论的元件；far 是拍进来了、但还是太小看不清的元件，要请人再靠近拍。
+ */
 export function addCloseup(base, close, board, side, results) {
-  const found = alignCloseup(base, close, board, side); if (!found?.sure) return { sure: false, pairs: found?.pairs ?? 0, score: found?.score ?? 0, H: null, results, changed: [] };
-  const now = inspectCloseup(close, board, found.H, side, results);
-  return { sure: true, pairs: found.pairs, score: found.score, H: found.H, results: now, changed: now.filter((r, i) => r.result !== results[i].result).map(r => r.id) };
+  const found = alignCloseup(base, close, board, side); if (!found?.sure) return { sure: false, pairs: found?.pairs ?? 0, score: found?.score ?? 0, H: null, results, changed: [], far: [] };
+  const { now, far } = inspectCloseup(close, board, found.H, side, results);
+  return { sure: true, pairs: found.pairs, score: found.score, H: found.H, results: now, changed: now.filter((r, i) => r.result !== results[i].result).map(r => r.id), far };
 }
 
 /** 用“左上”“中间”这样的话说一块在哪，按人看到的方向。 */

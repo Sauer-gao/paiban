@@ -357,7 +357,7 @@ function tell(first = '') {
 }
 /** 补拍的特写：逐张对位置，对上了就更新那一片的结论。 */
 async function closeups(files) {
-  const all = files.length; let ok = 0, better = 0; const lost = []; bd.classList.add('busy'); $('near').hidden = true;
+  const all = files.length; let ok = 0, better = 0; const lost = [], far = new Set(); bd.classList.add('busy'); $('near').hidden = true;
   const stop = () => { bd.classList.remove('busy'); };
   for (const [i, f] of files.entries()) {
     say(`正在看第 ${i + 1} 张特写，共 ${all} 张…`);
@@ -365,10 +365,12 @@ async function closeups(files) {
     base ??= await compute('closeupBase', photo, board, lastH); if (base === 'old') { base = null; return stop(); }
     const r = img && base && await compute('addCloseup', base, img, board, side, found); if (r === 'old') return stop();
     if (!r?.sure) { lost.push(f.name); continue; }
-    ok++; better += r.changed.length; shots.push({ img: toCanvas(img), H: r.H }); settle(r.results);
+    ok++; better += r.changed.length; r.far.forEach(i => far.add(i)); shots.push({ img: toCanvas(img), H: r.H }); settle(r.results);
   }
   stop(); show('check'); $('near').hidden = !spots.length;
-  tell((ok ? `<b>${ok} 张特写对上了，${better ? `更新了 ${better} 个元件` : '结论没有变化'}。</b> ` : '') + (lost.length ? `<b class="bad">${esc(lost.join('、'))} 没对上。请对准焦重拍，把周围的字和元件也拍进来。</b> ` : ''));
+  const dim = found.filter(r => far.has(r.id) && r.result === 'unsure').map(r => esc(r.designator)); // 别的特写看清了的不算
+  tell((ok ? `<b>${ok} 张特写对上了，${better ? `更新了 ${better} 个元件` : '没有元件因此改结论'}。</b> ` : '')
+    + (dim.length ? `<b class="bad">但还不够近，${dim.slice(0, 6).join('、')}${dim.length > 6 ? ` 等 ${dim.length} 个` : ''}还是看不清，请再靠近拍。</b> ` : '') + (lost.length ? `<b class="bad">${esc(lost.join('、'))} 没对上。请对准焦重拍，把周围的字和元件也拍进来。</b> ` : ''));
   select(rows.find(r => r.id === cur?.id) ?? rows[0]);
 }
 /** 拍到了这个元件的特写，没有就是 null。 */
