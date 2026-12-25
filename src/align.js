@@ -328,5 +328,5 @@ export function align(photo, board, side = 'top', hint = null) {
   const ends = distinct(semi, 2, p => spot(scaleH(p.H, img.k))).map(p => { const r = polish(photo, p.H, coarse, fine, p.color); return r && fits(r.H, 1) && { ...r, at: spot(scaleH(r.H, img.k)) }; }).filter(Boolean).sort((a, b) => b.s - a.s);
   const win = finish(ends[0]); if (!win) return null;
   const second = ends[1] && far(ends[0].at, ends[1].at) > 12 ? ends[1].s : 0;
-  return { ...win, sure: win.score > 0.6 && win.score - second > 0.08, rival: Math.round(second * 1000) / 1000 };
+  return { ...win, sure: win.score > 0.65 && win.score - second > 0.08, rival: Math.round(second * 1000) / 1000 };
 }

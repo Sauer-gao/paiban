@@ -1,7 +1,7 @@
 // 照片核对。浏览器和 Node 共用。图像格式统一为 {data: RGBA 字节数组, width, height}。
-import { bbox, homography, project, rotate } from './geom.js';
+import { bbox, distToSegment, homography, mul, project, rotate } from './geom.js';
 import { blendDist, chroma, colorDist, mainColors, middle, shadeDist, tintDist, toLab } from './color.js';
-import { KIND, componentBox, paintBoard } from './raster.js';
+import { KIND, componentBox, outlineOf, paintBoard } from './raster.js';
 
 /** 摆正后的画布：底面朝人时左右翻转，和照片里看到的一致。 */
 export function makeView(board, side = 'top', maxSize = 1800, margin = 40) {
@@ -130,6 +130,14 @@ function backdrop(map, look) {
  */
 export function inspect(photo, board, H, side = 'top') {
   const map = paintBoard(board, side, { size: 2000, grow: 3 });
+  const [mid, ...near] = [[0, 0], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]].map(([x, y]) => judge(photo, board, mul([1, 0, x, 0, 1, y, 0, 0, 1], H), side, map));
+  // 定位差一两个像素是常事。挪一点就不成立的结论交给人看。说“有元件”要更严：说错了就没人再去看那个位置。
+  const holds = (r, i) => near.every(l => r.result === RESULT.PRESENT ? l[i].result === RESULT.PRESENT : l[i].result !== RESULT.PRESENT);
+  return mid.map((r, i) => r.result === RESULT.UNSURE || holds(r, i) ? r : { ...r, result: RESULT.UNSURE, reason: '证据不够清楚，请人工看一眼' });
+}
+
+function judge(photo, board, H, side, map) {
+  const rim = outlineOf(board).main, atEdge = c => c.pads.filter(p => p.poly.some(q => rim.some((a, i) => distToSegment(q, a, rim[(i + 1) % rim.length]) < 15))).length > c.pads.length / 2;
   const look = pts => pts.map(p => sample(photo, ...project(H, p))).filter(Boolean), { colors: whole, base } = boardColors(map, look), behind = backdrop(map, look);
   return board.components.filter(c => c.side === side && !c.skip).map(comp => {
     const say = (result, reason, score = null) => ({ id: comp.id, designator: comp.designator, result, reason, score });
@@ -169,6 +177,7 @@ export function inspect(photo, board, H, side = 'top') {
     // 插件的孔里如果看到的是焊锡，说明已经焊过，只是本体不在设计文件说的位置（例如换成了弯脚排针）。
     const through = comp.pads.filter(p => p.hole), filled = through.filter(p => { const c = look([p.center])[0], ring = look(padPoints(p)).map(toLab); return c && ring.length && toLab(c)[0] > middle(ring)[0] - 12 && !(behind && colorDist(toLab(c), behind) < 15); });
     if (through.length && filled.length > through.length / 2) return say(RESULT.UNSURE, '孔里像是有焊锡，请人工看一眼', score);
+    if (!through.length && atEdge(comp)) return say(RESULT.UNSURE, '焊盘贴着板边，本体可能伸在板外，请人工看一眼', score);
     return say(RESULT.MISSING, '本体位置露出了板面', score);
   });
 }
