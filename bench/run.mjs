@@ -11,6 +11,8 @@ import { loadPcb, openProject } from '../src/eprj3.js';
 import { homography } from '../src/geom.js';
 import { cornerPoints, inspect } from '../src/inspect.js';
 import { decodeJpeg } from '../src/jpeg.js';
+import { fitPhoto } from '../src/photo.js';
+import { cropped } from './crop.mjs';
 
 const run = promisify(execFile), self = fileURLToPath(import.meta.url), here = path.dirname(self);
 const { values: o } = parseArgs({ options: { converter: { type: 'string' }, dir: { type: 'string', default: path.join(here, '..', 'out', 'bench') }, only: { type: 'string' }, one: { type: 'string' } } });
@@ -21,11 +23,6 @@ async function fetchTo(b, file, to) {
   fs.mkdirSync(path.dirname(to), { recursive: true });
   const url = /^https:/.test(file) ? file : `https://raw.githubusercontent.com/${b.repo}/${b.commit}/${file.split('/').map(encodeURIComponent).join('/')}`;
   for (let i = 0; ; i++) try { const r = await fetch(url, { signal: AbortSignal.timeout(60000) }); if (!r.ok) throw new Error('HTTP ' + r.status); fs.writeFileSync(to, Buffer.from(await r.arrayBuffer())); return; } catch (e) { if (i === 2) throw new Error(`${file} 下载失败：${e.message}`); }
-}
-/** 从大图里裁出一块：产品介绍图里常常好几张照片拼在一起。 */
-function cropped(img, [x, y, w, h]) {
-  const data = new Uint8ClampedArray(w * h * 4); for (let r = 0; r < h; r++) data.set(img.data.subarray(((y + r) * img.width + x) * 4, ((y + r) * img.width + x + w) * 4), r * w * 4);
-  return { data, width: w, height: h };
 }
 async function native(b) {
   const D = path.join(o.dir, b.name); await Promise.all([...b.project.map(f => fetchTo(b, f, path.join(D, path.relative(path.posix.dirname(b.project[0]), f)))), ...b.photos.map(p => fetchTo(b, p.url ?? p.file, path.join(D, p.side + '.jpg')))]);
@@ -45,7 +42,7 @@ async function convert(b) {
 async function one(b) {
   const board = buildBoard(loadPcb(openProject(await (b.project ? native(b) : convert(b)))));
   return b.photos.map(p => {
-    const whole = decodeJpeg(fs.readFileSync(path.join(o.dir, b.name, p.side + '.jpg'))), photo = p.crop ? cropped(whole, p.crop) : whole;
+    const whole = decodeJpeg(fs.readFileSync(path.join(o.dir, b.name, p.side + '.jpg'))), photo = fitPhoto(p.crop ? cropped(whole, p.crop) : whole);
     const r = align(photo, board, p.side, p.points ? homography(cornerPoints(board, p.side), p.points) : null), row = { name: b.name, side: p.side, batch: b.batch, note: p.points ? '手动给角' : p.render ? '渲染图' : '', located: !!r?.sure, score: r?.score ?? 0 };
     if (!row.located || !p.empty) return row;
     const skip = d => typeof p.ignore === 'string' ? new RegExp(p.ignore.slice(1)).test(d) : p.ignore?.includes(d);

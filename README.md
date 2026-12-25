@@ -4,6 +4,10 @@
 
 #嘉立创EDA AI生态热身赛
 
+![一张真实照片的核对结果：C4 和 J3 被红框标出](docs/result.jpg)
+
+真实照片的运行结果，75 个元件。红框是疑似漏焊：C4 和 J3 确实没焊。黄框是拿不准、请人看的，绿框是有元件的。板子是 [PowerMUX-54](https://github.com/DMD486/PowerMUX-54)，照片由原作者拍摄。
+
 ## 解决什么问题
 
 手工焊接或小批量贴片之后，要拿着板子和图纸来回对照，元件一多就容易看漏。用拍板只要拍一张照片：
@@ -58,7 +62,7 @@
 需要 Node.js 20 或更新版本，没有其他依赖。
 
 ```shell
-git clone <仓库地址> paiban
+git clone https://github.com/Sauer-gao/paiban
 cd paiban
 npm test
 ```
@@ -159,6 +163,14 @@ node bench/run.mjs --converter out/converter
 ```
 
 照片出处、版本和人工答案都在 [bench/boards.json](bench/boards.json) 和 [bench/native.json](bench/native.json)，后者是嘉立创EDA 里直接画的工程。
+
+上面的数字是命令行跑出来的。网页用的是同一份代码，可以在真浏览器里逐张核对两边结论是否一样（要先跑过上面的测试）：
+
+```shell
+node bench/web.mjs --browser "C:/Program Files/Google/Chrome/Application/chrome.exe"
+```
+
+2026-12-26 在 Windows 的 Chrome 里跑过：49 张照片（不含要手动点角的那张），1241 个元件，结论全部一样。
 
 检查一批工程读得对不对，不需要照片：
 
