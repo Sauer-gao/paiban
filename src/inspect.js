@@ -48,7 +48,13 @@ function coveredRects(comp) {
   const pads = comp.pads.map(p => local(p.poly)), b = local(comp.pads.flatMap(p => p.poly)), W = b.maxX - b.minX, H = b.maxY - b.minY;
   const gaps = l => l.slice(1).map((s, i) => [l[i][1], s[0]]), widest = l => Math.max(0, ...l.map(g => g[1] - g[0]));
   const gx = gaps(spans(pads.map(p => [p.minX, p.maxX]))), gy = gaps(spans(pads.map(p => [p.minY, p.maxY]))), wx = widest(gx), wy = widest(gy);
-  if (comp.pads.every(p => p.hole) && (!gx.length || !gy.length)) return [b]; // 单排直插，塑料座盖住整排
+  // 丝印框明显偏向焊盘的一侧（弯脚排针、立着的模块、贴片稳压管）：本体在焊盘旁边，不在焊盘上面
+  const s = comp.silk.length ? local(comp.silk.flatMap(l => l.points)) : b;
+  const beside = [[{ ...s, maxY: b.minY }, H], [{ ...s, minY: b.maxY }, H], [{ ...s, maxX: b.minX }, W], [{ ...s, minX: b.maxX }, W]]
+    .map(([r, thick]) => ({ r, w: r.maxX - r.minX, h: r.maxY - r.minY, thick })).filter(q => q.w > 0 && q.h > 0 && Math.min(q.w, q.h) > 1.2 * q.thick).sort((p, q) => q.w * q.h - p.w * p.h)[0];
+  if (beside) return [beside.r];
+  const holes = comp.pads.every(p => p.hole);
+  if (holes && (!gx.length || !gy.length)) return [b]; // 单排直插，塑料座盖住整排
   if (Math.max(wx / W, wy / H) < 0.12 && gx.length && gy.length) { // 四边都有引脚：取中间
     const r = { ...b };
     for (const p of pads) {
@@ -60,9 +66,9 @@ function coveredRects(comp) {
     return r.maxX > r.minX && r.maxY > r.minY ? [r] : [b];
   }
   if (!gx.length || !gy.length) { // 只有一排焊盘：本体在丝印框里、焊盘那一排的旁边
-    const s = comp.silk.length ? local(comp.silk.flatMap(l => l.points)) : b, beside = [{ ...s, maxY: b.minY }, { ...s, minY: b.maxY }, { ...s, maxX: b.minX }, { ...s, minX: b.maxX }]
+    const side = [{ ...s, maxY: b.minY }, { ...s, minY: b.maxY }, { ...s, maxX: b.minX }, { ...s, minX: b.maxX }]
       .filter(r => r.maxX > r.minX && r.maxY > r.minY).map(r => ({ r, size: (r.maxX - r.minX) * (r.maxY - r.minY) })).sort((p, q) => q.size - p.size)[0];
-    if (gx.length + gy.length > 1 && beside && beside.size > 0.5 * W * H) return [beside.r];
+    if (gx.length + gy.length > 1 && side && side.size > 0.5 * W * H) return [side.r];
   }
   if (!gx.length && !gy.length) return [b];
   return wx * H >= wy * W ? gx.filter(g => g[1] - g[0] > wx / 2).map(g => ({ ...b, minX: g[0], maxX: g[1] })) : gy.filter(g => g[1] - g[0] > wy / 2).map(g => ({ ...b, minY: g[0], maxY: g[1] }));
@@ -112,13 +118,19 @@ function boardColors(map, look) {
   return { colors, base: middle(labs.filter(p => colors.some(c => shadeDist(p, c.lab) < 14))) };
 }
 
+/** 板子背后的颜色。空着的通孔里看到的就是它。 */
+function backdrop(map, look) {
+  const pts = []; for (let k = 0; k < map.kind.length; k += 97) if (map.kind[k] === KIND.OUT) pts.push(project(map.toBoard, [k % map.w + 0.5, Math.floor(k / map.w) + 0.5]));
+  const labs = look(pts).map(toLab); return labs.length < 20 ? null : middle(labs);
+}
+
 /**
  * 逐个元件判断是否漏焊。只在证据足够时下结论，否则返回 unsure 并说明原因。
  * H 是从板子坐标到照片像素的单应矩阵。
  */
 export function inspect(photo, board, H, side = 'top') {
   const map = paintBoard(board, side, { size: 2000, grow: 3 });
-  const look = pts => pts.map(p => sample(photo, ...project(H, p))).filter(Boolean), { colors: whole, base } = boardColors(map, look);
+  const look = pts => pts.map(p => sample(photo, ...project(H, p))).filter(Boolean), { colors: whole, base } = boardColors(map, look), behind = backdrop(map, look);
   return board.components.filter(c => c.side === side && !c.skip).map(comp => {
     const say = (result, reason, score = null) => ({ id: comp.id, designator: comp.designator, result, reason, score });
     const o = project(H, [comp.x, comp.y]), a = project(H, [comp.x + 10, comp.y]), b = project(H, [comp.x, comp.y + 10]);
@@ -136,19 +148,26 @@ export function inspect(photo, board, H, side = 'top') {
       ref = look(boardPoints(comp, map, reach, 1.5 / pxPerMil)).map(toLab).filter(p => whole.some(c => shadeDist(p, c.lab) < 14));
       if (ref.length >= 60) break;
     }
-    const colors = ref.length >= 60 ? mainColors(ref) : whole;
+    const colors = ref.length >= 60 ? [...mainColors(ref), { lab: base, share: 0, spread: 0 }] : whole;
     if (!colors.length) return say(RESULT.UNSURE, '周围没有露出的板面可以比较');
     const main = colors.reduce((m, c) => c.share > m.share ? c : m), limit = Math.max(8, Math.min(14, 2.5 * main.spread));
     const labs = seen.map(toLab), part = f => labs.filter(p => colors.some(c => f(p, c.lab) < limit)).length / labs.length;
     const metal = look(comp.pads.flatMap(padPoints)).map(toLab), mid = middle(labs), pad = metal.length ? middle(metal) : [70, 0, 0];
     const share = part((p, c) => blendDist(p, c, pad, 0.4)), tint = tintDist(mid, base), score = Math.round(share * 100) / 100;
+    // 反光、阴影、搭在上面的线缆不会正好停在元件边上。紧挨着元件的板面也是这个颜色，就不能说这是元件。
+    const around = look(boardPoints(comp, map, 30, 1 / pxPerMil)).map(toLab), spill = around.length < 12 ? 0 : around.filter(p => colorDist(p, mid) < 12 && !whole.some(c => shadeDist(p, c.lab) < 9)).length / around.length;
+    const own = componentBox(comp), small = Math.max(own.maxX - own.minX, own.maxY - own.minY) < 160;
+    if (small && spill > 0.15) return say(RESULT.UNSURE, '有反光、阴影或别的东西挡着，请人工看一眼', score);
     if (share < 0.35) return say(RESULT.PRESENT, '本体位置的颜色和板面明显不同', score);
     // 黑板或白板上，元件本体可能和板面同色，不能凭颜色说漏焊。
     if (chroma(base) < 9) return say(RESULT.UNSURE, '板子颜色和元件接近，请人工看一眼', score);
-    if (tint > 0.58) return say(RESULT.PRESENT, '本体位置没有板子的颜色', score);
+    if (tint > 0.58 && chroma(base) > 20) return say(RESULT.PRESENT, '本体位置没有板子的颜色', score);
     if (share < 0.6 || tint > 0.4) return say(RESULT.UNSURE, '看不准，请人工看一眼', score);
     // 真空着的话，焊盘应当是金属色，和旁边的板面不一样；一样说明有东西整个盖住了，或者这块板上根本没有这几个焊盘。
     if (colorDist(pad, mid) < 14) return say(RESULT.UNSURE, '看不到焊盘，请人工看一眼', score);
+    // 插件的孔里如果看到的是焊锡，说明已经焊过，只是本体不在设计文件说的位置（例如换成了弯脚排针）。
+    const through = comp.pads.filter(p => p.hole), filled = through.filter(p => { const c = look([p.center])[0], ring = look(padPoints(p)).map(toLab); return c && ring.length && toLab(c)[0] > middle(ring)[0] - 12 && !(behind && colorDist(toLab(c), behind) < 15); });
+    if (through.length && filled.length > through.length / 2) return say(RESULT.UNSURE, '孔里像是有焊锡，请人工看一眼', score);
     return say(RESULT.MISSING, '本体位置露出了板面', score);
   });
 }
