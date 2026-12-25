@@ -178,6 +178,10 @@ node bench/web.mjs --browser "C:/Program Files/Google/Chrome/Application/chrome.
 node bench/parse-check.mjs <放工程的文件夹>
 ```
 
+## 关于开发
+
+开发中使用了 AI 助手（Claude），提交记录里有标注。
+
 ## 许可
 
 代码用 MIT 许可，见 [LICENSE](LICENSE)。`examples` 里的两块板用各自原来的许可，见 [examples/NOTICE.md](examples/NOTICE.md)。
