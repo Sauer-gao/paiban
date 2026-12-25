@@ -4,6 +4,8 @@
 
 #嘉立创EDA AI生态热身赛
 
+**[打开就能用：sauer-gao.github.io/paiban](https://sauer-gao.github.io/paiban/)**，不用安装。先看示例结果，再把自己的工程和照片拖进去。文件只在你的设备上处理，不会上传。
+
 ![一张真实照片的核对结果：C4 和 J3 被红框标出](docs/result.jpg)
 
 真实照片的运行结果，75 个元件。红框是疑似漏焊：C4 和 J3 确实没焊。黄框是拿不准、请人看的，绿框是有元件的。板子是 [PowerMUX-54](https://github.com/DMD486/PowerMUX-54)，照片由原作者拍摄。
