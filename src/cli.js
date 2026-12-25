@@ -13,7 +13,9 @@ import { buildPage } from './page.js';
 import { decodePng, encodePng } from './png.js';
 import { synthPhoto } from './synth.js';
 
-const HELP = `拍板 PaiBan：焊完拍张照，对着 .eprj3 工程逐个核对
+const HELP = `拍板 PaiBan：焊完拍张照，对着嘉立创EDA 工程逐个核对
+
+<工程> 可以是 .eprj3 工程文件夹，或“导出工程”得到的 .epro2 文件。
 
 用法：
   paiban info  <工程>                         列出元件
@@ -49,7 +51,7 @@ function main() {
     json: { type: 'boolean' }, crops: { type: 'string' }, all: { type: 'boolean' }, missing: { type: 'string' }, mask: { type: 'string', default: 'green' }, demo: { type: 'string' }, help: { type: 'boolean', short: 'h' } } });
   if (o.help || !cmd) { console.log(HELP); return cmd || o.help ? 0 : 2; }
   if (!['info', 'build', 'check', 'synth'].includes(cmd)) throw new Error(`没有 ${cmd} 这个命令，用 --help 看用法`);
-  if (!target) throw new Error('请给出工程文件夹');
+  if (!target) throw new Error('请给出工程：.eprj3 工程文件夹或 .epro2 文件');
   if (!['top', 'bottom'].includes(o.side)) throw new Error('--side 只能是 top 或 bottom');
   const project = openProject(target), board = buildBoard(loadPcb(project, o.pcb));
   board.warnings.forEach(w => console.error('注意：' + w));
@@ -70,13 +72,14 @@ function main() {
     if (!o.photo) throw new Error('check 需要 --photo');
     const photo = readPhoto(o.photo), corners = cornerPoints(board, o.side), hint = o.points && homography(corners, parsePoints(o.points));
     const found = align(photo, board, o.side, hint || null), H = found?.H;
-    const located = { by: hint ? 'points' : 'auto', sure: !!(hint || found?.sure), score: found?.score ?? 0, corners: H ? corners.map(p => toPhoto(H, p).map(Math.round)) : null };
+    const located = { by: hint ? 'points' : 'auto', sure: !!(hint || found?.sure), fits: !!found?.sure, score: found?.score ?? 0, corners: H ? corners.map(p => toPhoto(H, p).map(Math.round)) : null };
     const head = { project: project.name, pcb: board.title, side: o.side, photo: { width: photo.width, height: photo.height }, located };
     if (!located.sure) {
       if (o.json) console.log(JSON.stringify({ ...head, results: [] }, null, 2));
       else console.error('没把握找准板子，没有核对。请换一张四角都拍到的照片，或用 --points 指出四个角。' + (located.corners ? `猜的位置是 --points "${located.corners.join(' ')}"，请先对着照片确认。` : ''));
       return 3;
     }
+    if (hint && !found.sure) console.error('注意：你给的四个角和工程对得不太上，下面的结论可能不准。请用 -o 存一张图，看框有没有落在元件上。');
     const by = new Map(board.components.map(c => [c.id, c])), res = inspect(photo, board, H, o.side).map(r => ({ ...r, value: by.get(r.id).value, footprint: by.get(r.id).footprint }));
     const n = k => res.filter(r => r.result === k).length;
     if (o.out) fs.writeFileSync(o.out, encodePng(drawResult(photo, board, H, o.side, res)));

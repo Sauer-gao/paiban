@@ -168,8 +168,8 @@ function judge(photo, board, H, side, map) {
     const own = componentBox(comp), small = Math.max(own.maxX - own.minX, own.maxY - own.minY) < 160;
     if (small && spill > 0.15) return say(RESULT.UNSURE, '有反光、阴影或别的东西挡着，请人工看一眼', score);
     if (share < 0.35) return say(RESULT.PRESENT, '本体位置的颜色和板面明显不同', score);
-    // 黑板或白板上，元件本体可能和板面同色，不能凭颜色说漏焊。
-    if (chroma(base) < 9) return say(RESULT.UNSURE, '板子颜色和元件接近，请人工看一眼', score);
+    // 黑板或白板上，元件本体可能和板面同色，不能凭颜色说漏焊。太暗时看到的颜色多半来自灯光，也不能信。
+    if (chroma(base) < 9 || base[0] < 18) return say(RESULT.UNSURE, '板子颜色和元件接近，请人工看一眼', score);
     if (tint > 0.58 && chroma(base) > 20) return say(RESULT.PRESENT, '本体位置没有板子的颜色', score);
     if (share < 0.6 || tint > 0.4) return say(RESULT.UNSURE, '看不准，请人工看一眼', score);
     // 真空着的话，焊盘应当是金属色，和旁边的板面不一样；一样说明有东西整个盖住了，或者这块板上根本没有这几个焊盘。

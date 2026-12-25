@@ -272,8 +272,12 @@ function crop(img, x0, y0, x1, y1) {
   return { data, width: w, height: h, x, y };
 }
 
-/** H：归一化板子坐标 → photo 像素。只看板子附近，先小图后大图，这样板子在画面里占得小也能对准。 */
-function polish(photo, H, coarse, fine, near0 = null, quick = false) {
+const WIDE = [[[6, 12], [3, 12], [1, 8]], [[4, 8], [2, 8], [1, 6]]], TIGHT = [[[1, 8]], [[2, 8], [1, 6]]], STAY = [[[1, 0]], [[1, 0]]];
+/**
+ * H：归一化板子坐标 → photo 像素。只看板子附近，先小图后大图，这样板子在画面里占得小也能对准。
+ * plan 是 [小图, 大图] 各轮的 [模糊半径, 步数]：WIDE 能纠正较大的偏差，TIGHT 只在附近微调，STAY 只打分。
+ */
+function polish(photo, H, coarse, fine, near0 = null, quick = false, plan = WIDE) {
   const ex = coarse.w * coarse.toUnit[0] / 2, ey = coarse.h * coarse.toUnit[0] / 2, b = bbox([[-ex, -ey], [ex, -ey], [ex, ey], [-ex, ey]].map(p => project(H, p))), m = 0.12 * Math.max(b.maxX - b.minX, b.maxY - b.minY);
   const near = crop(photo, b.minX - m, b.minY - m, b.maxX + m, b.maxY + m); if (!near) return null;
   let color = near0;
@@ -285,9 +289,9 @@ function polish(photo, H, coarse, fine, near0 = null, quick = false) {
     }
     return { H: scaleH(cur.H, 1 / img.k), s: cur.s };
   };
-  const a = run(small, coarse, [[6, 12], [3, 12], [1, 8]], move(H, -near.x, -near.y)); if (!a) return null;
+  const a = run(small, coarse, plan[0], move(H, -near.x, -near.y)); if (!a) return null;
   if (quick) return { H: move(a.H, near.x, near.y), s: a.s, color };
-  const f = run(big, fine, [[4, 8], [2, 8], [1, 6]], a.H); return f && { H: move(f.H, near.x, near.y), s: f.s };
+  const f = run(big, fine, plan[1], a.H); return f && { H: move(f.H, near.x, near.y), s: f.s };
 }
 
 /**
@@ -300,9 +304,11 @@ export function align(photo, board, side = 'top', hint = null) {
   const fits = (H, k) => plausible(H, coarse, side, photo.width * k, photo.height * k);
   if (hint) {
     const G = boardToUnit(hint, fine), tiny = shrink(photo, 400), sets = maskOptions(tiny, labImage(tiny), scaleH(G, tiny.k), coarse);
-    const r = sets.map(l => polish(photo, G, coarse, fine, l[0])).filter(q => q && fits(q.H, 1)).sort((a, b) => b.s - a.s)[0], D = r && [[-0.7, -0.7], [0.7, -0.7], [0.7, 0.7], [-0.7, 0.7]].map(p => [project(G, p), project(r.H, p)]);
-    const near = r && Math.max(...D.map(([p, q]) => Math.hypot(p[0] - q[0], p[1] - q[1]))) < 0.12 * Math.hypot(D[0][0][0] - D[2][0][0], D[0][0][1] - D[2][0][1]);
-    return near ? { ...finish(r), sure: r.s > 0.55 } : { H: hint, score: 0, sure: false }; // 细调跑偏了就用人工给的
+    const at = H => [[-0.7, -0.7], [0.7, -0.7], [0.7, 0.7], [-0.7, 0.7]].map(p => project(H, p)), G4 = at(G), most = 0.12 * Math.hypot(G4[0][0] - G4[2][0], G4[0][1] - G4[2][1]);
+    // 大步调在图案重复的板子上（例如 LED 阵列）会被带偏，所以小步调、不调也各算一次，取对得最好的。
+    const r = sets.flatMap(l => [STAY, TIGHT, WIDE].map(p => polish(photo, G, coarse, fine, l[0], false, p)))
+      .filter(q => q && fits(q.H, 1) && at(q.H).every((p, i) => Math.hypot(p[0] - G4[i][0], p[1] - G4[i][1]) < most)).sort((a, b) => b.s - a.s)[0];
+    return r ? { ...finish(r), sure: r.s > 0.55 } : { H: hint, score: 0, sure: false };
   }
 
   const img = shrink(photo, 260), lab = labImage(img), { main, extras } = outlineOf(board), found = [];

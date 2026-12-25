@@ -4,7 +4,12 @@ import { bbox, flattenPath, rotate } from './geom.js';
 const LAYER = { TOP: 1, BOTTOM: 2, TOP_SILK: 3, BOTTOM_SILK: 4, OUTLINE: 11, MULTI: 12, BODY: 48, MARK: 49 };
 
 function padPolygon(p) {
-  const d = p.defaultPad ?? {}, w = (d.width ?? 0) / 2, h = (d.height ?? 0) / 2;
+  const d = p.defaultPad ?? {};
+  if (d.padType === 'POLYGON') { // 异形焊盘：path 直接写的是封装里的坐标，不用再按中心点平移
+    const [outline] = flattenPath(d.path);
+    if (outline?.length > 2) return outline;
+  }
+  const w = (d.width ?? 0) / 2, h = (d.height ?? 0) / 2;
   let pts;
   if (/ELLIPSE|OVAL|ROUND$/.test(d.padType ?? '')) {
     const r = Math.min(w, h); // 椭圆焊盘按跑道形处理，长宽相等时就是圆
@@ -67,7 +72,8 @@ export function buildBoard({ title, docs }) {
   const components = of('COMPONENT').map(({ id, body }) => {
     const own = attrs.get(id) ?? {}, dev = devices.get(own.Device)?.records.find(r => r.type === 'META')?.body;
     const pick = k => own[k] ?? dev?.attributes?.[k] ?? '';
-    const fpDoc = footprints.get(own.Footprint), fp = footprintShapes(fpDoc);
+    // 元件换过封装才会写在自己身上，否则用器件的默认封装。
+    const fpDoc = footprints.get(pick('Footprint')), fp = footprintShapes(fpDoc);
     const bottom = body.layerId === LAYER.BOTTOM;
     // 底面元件：封装先沿 X 轴翻转（y 取反），再旋转。用双面板上“焊盘应落在同网络走线端点”验证过。
     const place = p => { const [x, y] = rotate(bottom ? [p[0], -p[1]] : p, body.angle ?? 0); return [x + body.x, y + body.y]; };
@@ -113,6 +119,7 @@ export function buildBoard({ title, docs }) {
     title, edges, box, warnings, components: real, art, texts,
     tracks: of('LINE').filter(r => r.body.layerId <= 2).map(({ body: b }) => ({ layer: b.layerId, net: b.netName, width: b.width, a: [b.startX, b.startY], b: [b.endX, b.endY] })),
     vias: of('VIA').map(({ body: b }) => ({ center: [b.centerX, b.centerY], r: b.viaDiameter / 2 })),
+    freePads: of('PAD').map(({ body: b }) => ({ side: b.layerId === LAYER.TOP ? 'top' : b.layerId === LAYER.BOTTOM ? 'bottom' : null, poly: padPolygon(b) })), // 不属于任何元件的焊盘，例如单独放的安装孔
     padNets: of('PAD_NET').map(r => { const [, comp, num] = JSON.parse(r.id); return { comp, num, net: r.body.padNet }; }),
   };
 }

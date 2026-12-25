@@ -78,6 +78,7 @@ export function paintBoard(board, side, { size, margin = 0.04, grow = 0 } = {}) 
   const mine = board.components.filter(c => c.side === side);
   mine.forEach(c => c.silk.forEach(l => line(l.points, l.width, KIND.OTHER)));
   board.components.forEach(c => c.pads.forEach(p => { if (c.side === side || p.hole) poly(p.poly, KIND.OTHER); }));
+  board.freePads.forEach(p => { if (!p.side || p.side === side) poly(p.poly, KIND.OTHER); });
   extras.forEach(l => { poly(l, KIND.VAGUE); line([...l, l[0]], 40, KIND.VAGUE); });
   for (const c of mine) if (!c.skip && !c.frame) fillPolygon(w, h, boxPoly(bodyBox(c), 6).map(px), i => { part[i] = 1; });
   return { kind, part, w, h, scale: s, px, toBoard: [1 / s, 0, -ox / s, 0, 1 / s, -oy / s, 0, 0, 1] };
