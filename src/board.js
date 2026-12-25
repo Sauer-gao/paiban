@@ -19,10 +19,10 @@ function padPolygon(p) {
 
 /** 不需要焊元件的封装：定位孔、光学定位点、焊接跳线、测试点。 */
 function skipReason(title, pads, pick) {
-  if (pads.every(p => p.hole && !p.plated)) return '安装孔';
+  if (pads.every(p => p.hole && !p.plated) || /mounting.?hole|mouse.?bite|安装孔|定位孔|邮票孔/i.test(title)) return '安装孔';
   if (/fiducial|mark.?point/i.test(title)) return '光学定位点';
   if (/test.?(point|pad)/i.test(title)) return '测试点';
-  if (/solder.?(jumper|bridge)|jumper:|^jumper_/i.test(title) && !pads.some(p => p.hole)) return '焊接跳线';
+  if (/solder.?(jumper|bridge)|jumper:|^jumper_/i.test(title) && (!pads.some(p => p.hole) || /smd|trace|[-_]n[co]\b/i.test(title))) return '焊接跳线';
   if (pick('Add into BOM') === 'no') return '不在物料清单里';
   return '';
 }
@@ -83,13 +83,19 @@ export function buildBoard({ title, docs }) {
       silk: fp.silk.map(s => ({ width: s.width, points: s.points.map(place) })),
       body: fp.body.map(l => l.map(place)), mark: fp.mark.map(l => l.map(place)),
     };
-  }).filter(c => c.pads.length);
+  });
+  const real = components.filter(c => c.pads.length), drawing = new Set(components.filter(c => !c.pads.length).map(c => c.id));
+  // 框里还装着别的元件：是插座、扩展板外框之类，不是实心的本体。
+  for (const c of real) {
+    const b = bbox([...c.pads.flatMap(p => p.poly), ...c.body.flat()]);
+    c.frame = real.filter(o => o !== c && o.side === c.side && !o.skip && o.x > b.minX && o.x < b.maxX && o.y > b.minY && o.y < b.maxY).length > 1;
+  }
 
   for (const { type, body: b } of main.records) {
     const side = silkSide(b.layerId); if (!side) continue;
     if (type === 'LINE') art[side].push({ width: b.width ?? 6, points: [[b.startX, b.startY], [b.endX, b.endY]] });
     else if ((type === 'POLY' || type === 'FILL') && b.path) flattenPath(b.path).forEach(points => art[side].push({ width: b.width ?? 6, points }));
-    else if ((type === 'STRING' || (type === 'ATTR' && (b.valueVisible || b.keyVisible))) && Number.isFinite(b.x) && Number.isFinite(b.y)) texts[side].push(textBox(b));
+    else if ((type === 'STRING' || (type === 'ATTR' && (b.valueVisible || b.keyVisible) && !drawing.has(b.parentId))) && Number.isFinite(b.x) && Number.isFinite(b.y)) texts[side].push(textBox(b));
   }
 
   const outline = main.records.filter(r => r.body.layerId === LAYER.OUTLINE);
@@ -98,13 +104,13 @@ export function buildBoard({ title, docs }) {
   let box;
   if (edges.length) box = bbox(edges.flat());
   else {
-    if (!components.length) throw new Error('这块 PCB 没有板框也没有元件，没法核对');
+    if (!real.length) throw new Error('这块 PCB 没有板框也没有元件，没法核对');
     warnings.push('没有板框，按元件范围估算');
-    box = bbox(components.flatMap(c => c.pads.flatMap(p => p.poly)));
+    box = bbox(real.flatMap(c => c.pads.flatMap(p => p.poly)));
   }
-  components.sort((a, b) => a.designator.localeCompare(b.designator, 'en', { numeric: true }));
+  real.sort((a, b) => a.designator.localeCompare(b.designator, 'en', { numeric: true }));
   return {
-    title, edges, box, warnings, components, art, texts,
+    title, edges, box, warnings, components: real, art, texts,
     tracks: of('LINE').filter(r => r.body.layerId <= 2).map(({ body: b }) => ({ layer: b.layerId, net: b.netName, width: b.width, a: [b.startX, b.startY], b: [b.endX, b.endY] })),
     vias: of('VIA').map(({ body: b }) => ({ center: [b.centerX, b.centerY], r: b.viaDiameter / 2 })),
     padNets: of('PAD_NET').map(r => { const [, comp, num] = JSON.parse(r.id); return { comp, num, net: r.body.padNet }; }),

@@ -133,6 +133,7 @@ export function inspect(photo, board, H, side = 'top') {
   const look = pts => pts.map(p => sample(photo, ...project(H, p))).filter(Boolean), { colors: whole, base } = boardColors(map, look), behind = backdrop(map, look);
   return board.components.filter(c => c.side === side && !c.skip).map(comp => {
     const say = (result, reason, score = null) => ({ id: comp.id, designator: comp.designator, result, reason, score });
+    if (comp.frame) return say(RESULT.UNSURE, '里面还有别的元件，像是插座或外框，请人工看一眼');
     const o = project(H, [comp.x, comp.y]), a = project(H, [comp.x + 10, comp.y]), b = project(H, [comp.x, comp.y + 10]);
     const pxPerMil = Math.sqrt(Math.abs((a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]))) / 10;
     if (gapPoints(comp, map).points.length < 20) return say(RESULT.UNSURE, '元件下面几乎全是焊盘和丝印，没有可比较的板面');

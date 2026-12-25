@@ -212,7 +212,7 @@ function guesses(hull, outer, t, side) {
   if (quad) {
     const want = [[box.minX, box.maxY], [box.maxX, box.maxY], [box.maxX, box.minY], [box.minX, box.minY]].map(unit); // 正面看为顺时针
     const q = (polyArea(quad) > 0) === (side === 'top') ? quad : [...quad].reverse();
-    for (let k = 0; k < 4; k++) try { out.push(homography(want, q.map((_, i) => q[(i + k) % 4]))); } catch { /* 退化的四边形，跳过 */ }
+    for (let k = 0; k < 4; k++) try { const H = homography(want, q.map((_, i) => q[(i + k) % 4])); H.quad = true; out.push(H); } catch { /* 退化的四边形，跳过 */ }
   }
   const m = moments(boardHull), p = moments(hull), det = m.a * m.d - m.b * m.b;
   if (det > 1e-12) for (let i = 0; i < 72; i++) {
@@ -231,15 +231,19 @@ function likeness(img, lab, colors) {
   nearest(lab, cs, (i, d) => { data[i] = d < 9 ? Math.exp(-d) : 0; });
   return { data, width: img.width, height: img.height };
 }
-function maskColors(img, lab, H, t, want = 2500) {
+/** 返回几种可能的阻焊颜色，占比大的在前：伸出焊盘范围的模块会盖住一片板面，占比最大的未必是板子。 */
+function maskOptions(img, lab, H, t, want = 2500) {
   const seen = [], M = mul(H, t.toUnit), step = Math.max(1, Math.floor(t.bare.length / want));
   for (let k = 0; k < t.bare.length; k += step) {
     const i = t.bare[k], [u, v] = project(M, [i % t.w + 0.5, Math.floor(i / t.w) + 0.5]), a = u | 0, b = v | 0; if (a >= 0 && b >= 0 && a < img.width && b < img.height) seen.push(labAt(lab, b * img.width + a));
   }
-  if (seen.length < 30) return null;
-  const cs = mainColors(seen, 3, 0.05), top = cs.reduce((m, c) => c.share > m.share ? c : m);
-  return cs.filter(c => c === top || (c.share > 0.12 && colorDist(c.lab, top.lab) < 22)); // 铜皮上下的阻焊深浅不同，都算
+  if (seen.length < 30) return [];
+  const cs = mainColors(seen, 3, 0.05).sort((a, b) => b.share - a.share), sets = [];
+  for (const top of cs) if ((top === cs[0] || top.share > 0.2) && !sets.some(l => l.includes(top))) sets.push([top, ...cs.filter(c => c !== top && c.share > 0.12 && colorDist(c.lab, top.lab) < 22)]); // 铜皮上下的阻焊深浅不同，都算
+  return sets;
 }
+/** 已经知道大概是什么颜色时，挑最接近的那一种。 */
+const closest = (sets, near) => near && sets.length ? sets.reduce((m, l) => colorDist(l[0].lab, near.lab) < colorDist(m[0].lab, near.lab) ? l : m) : sets[0];
 
 /** 摆放是否合理：没翻面、没压扁、远近相差不悬殊、在画面里占得够大。H 是归一化板子坐标 → 照片像素。 */
 function plausible(H, t, side, W, h) {
@@ -269,18 +273,20 @@ function crop(img, x0, y0, x1, y1) {
 }
 
 /** H：归一化板子坐标 → photo 像素。只看板子附近，先小图后大图，这样板子在画面里占得小也能对准。 */
-function polish(photo, H, coarse, fine) {
+function polish(photo, H, coarse, fine, near0 = null, quick = false) {
   const ex = coarse.w * coarse.toUnit[0] / 2, ey = coarse.h * coarse.toUnit[0] / 2, b = bbox([[-ex, -ey], [ex, -ey], [ex, ey], [-ex, ey]].map(p => project(H, p))), m = 0.12 * Math.max(b.maxX - b.minX, b.maxY - b.minY);
   const near = crop(photo, b.minX - m, b.minY - m, b.maxX + m, b.maxY + m); if (!near) return null;
-  const move = (G, x, y) => mul([1, 0, x, 0, 1, y, 0, 0, 1], G), small = shrink(near, 300), big = shrink(near, 1100), run = (img, t, plan, G) => {
+  let color = near0;
+  const move = (G, x, y) => mul([1, 0, x, 0, 1, y, 0, 0, 1], G), small = shrink(near, 300), big = quick ? null : shrink(near, 1100), run = (img, t, plan, G) => {
     const lab = labImage(img); let cur = { H: scaleH(G, img.k), s: -1 }, map;
     for (const [r, steps] of plan) {
-      const colors = maskColors(img, lab, cur.H, t); if (!colors) return null;
+      const colors = closest(maskOptions(img, lab, cur.H, t), color); if (!colors) return null; color = colors[0];
       map = likeness(img, lab, colors); cur = refine(map, cur.H, t, r, steps);
     }
     return { H: scaleH(cur.H, 1 / img.k), s: cur.s };
   };
   const a = run(small, coarse, [[6, 12], [3, 12], [1, 8]], move(H, -near.x, -near.y)); if (!a) return null;
+  if (quick) return { H: move(a.H, near.x, near.y), s: a.s, color };
   const f = run(big, fine, [[4, 8], [2, 8], [1, 6]], a.H); return f && { H: move(f.H, near.x, near.y), s: f.s };
 }
 
@@ -293,29 +299,33 @@ export function align(photo, board, side = 'top', hint = null) {
   const finish = r => r && { H: unitToBoard(r.H, fine), score: Math.round(r.s * 1000) / 1000 };
   const fits = (H, k) => plausible(H, coarse, side, photo.width * k, photo.height * k);
   if (hint) {
-    const G = boardToUnit(hint, fine), r = polish(photo, G, coarse, fine), D = r && [[-0.7, -0.7], [0.7, -0.7], [0.7, 0.7], [-0.7, 0.7]].map(p => [project(G, p), project(r.H, p)]);
+    const G = boardToUnit(hint, fine), tiny = shrink(photo, 400), sets = maskOptions(tiny, labImage(tiny), scaleH(G, tiny.k), coarse);
+    const r = sets.map(l => polish(photo, G, coarse, fine, l[0])).filter(q => q && fits(q.H, 1)).sort((a, b) => b.s - a.s)[0], D = r && [[-0.7, -0.7], [0.7, -0.7], [0.7, 0.7], [-0.7, 0.7]].map(p => [project(G, p), project(r.H, p)]);
     const near = r && Math.max(...D.map(([p, q]) => Math.hypot(p[0] - q[0], p[1] - q[1]))) < 0.12 * Math.hypot(D[0][0][0] - D[2][0][0], D[0][0][1] - D[2][0][1]);
-    return near && fits(r.H, 1) ? { ...finish(r), sure: r.s > 0.55 } : { H: hint, score: 0, sure: false }; // 细调跑偏了就用人工给的
+    return near ? { ...finish(r), sure: r.s > 0.55 } : { H: hint, score: 0, sure: false }; // 细调跑偏了就用人工给的
   }
 
   const img = shrink(photo, 260), lab = labImage(img), { main, extras } = outlineOf(board), found = [];
   const shapes = extras.length ? [main, [main, ...extras].flat()] : [main]; // 小块可能连着，也可能已经掰掉
   for (const blob of silhouettes(img)) for (const shape of shapes) for (const H of guesses(blob.hull, shape, coarse, side)) {
-    const colors = maskColors(img, lab, H, coarse, 350); if (!colors) continue;
-    found.push({ H, colors });
+    for (const colors of maskOptions(img, lab, H, coarse, 350)) found.push({ H, colors });
   }
   if (!found.length) return null;
   const maps = new Map(), key = cs => cs.map(c => c.lab.map(v => Math.round(v / 4)).join()).sort().join('|');
   for (const f of found) { const k = key(f.colors); if (!maps.has(k)) maps.set(k, likeness(img, lab, f.colors)); f.map = maps.get(k); f.s = scoreAt(f.map, f.H, coarse, 6); }
   found.sort((a, b) => b.s - a.s);
   const spot = H => [[-0.7, -0.7], [0.7, -0.7], [0.7, 0.7], [-0.7, 0.7]].map(p => project(H, p)), far = (a, b) => Math.max(...a.map((p, i) => Math.hypot(p[0] - b[i][0], p[1] - b[i][1])));
-  const picks = [];
-  for (const f of found) { if (picks.length >= 10) break; if (!fits(f.H, img.k)) continue; f.at = spot(f.H); if (picks.every(p => far(p.at, f.at) > 12)) picks.push(f); }
+  // 粗筛的分数只看大轮廓，正确的摆法未必靠前。由四条边直接推出来的位置最准，全部留下；其余按分数取互不相同的。
+  const picks = [], take = (list, most) => { for (const f of list) { if (picks.length >= most) break; if (!fits(f.H, img.k)) continue; f.at ??= spot(f.H); if (picks.every(p => far(p.at, f.at) > 12 || colorDist(p.colors[0].lab, f.colors[0].lab) > 20)) picks.push(f); } };
+  take(found.filter(f => f.H.quad), 24); take(found, picks.length + 10);
   if (!picks.length) return null;
   for (const p of picks) { const r = refine(p.map, p.H, coarse, 6, 10), q = refine(p.map, r.H, coarse, 3, 10); p.H = q.H; p.s = fits(q.H, img.k) ? q.s : -1; p.at = spot(q.H); }
   picks.sort((a, b) => b.s - a.s); if (picks[0].s <= 0) return null;
-  const best = picks[0], rival = picks.find(p => far(p.at, best.at) > 12);
-  const ends = [best, rival].filter(Boolean).map(p => { const r = polish(photo, scaleH(p.H, 1 / img.k), coarse, fine); return r && fits(r.H, 1) && { ...r, at: spot(scaleH(r.H, img.k)) }; }).filter(Boolean).sort((a, b) => b.s - a.s);
+  // 复赛：前几名各自裁到板子附近，用小图对细节。决赛：最好的两个用大图精调。
+  const distinct = (list, most, at) => { const out = []; for (const p of list) if (out.length < most && p.s > 0 && out.every(q => far(at(p), at(q)) > 12)) out.push(p); return out; };
+  const tried = photo.width * photo.height > 3e6 ? shrink(photo, 1400) : { ...photo, k: 1 };
+  const semi = distinct(picks, 9, p => p.at).map(p => { const r = polish(tried, scaleH(p.H, tried.k / img.k), coarse, fine, p.colors[0], true); return r && { ...r, H: scaleH(r.H, 1 / tried.k) }; }).filter(r => r && fits(r.H, 1)).sort((a, b) => b.s - a.s);
+  const ends = distinct(semi, 2, p => spot(scaleH(p.H, img.k))).map(p => { const r = polish(photo, p.H, coarse, fine, p.color); return r && fits(r.H, 1) && { ...r, at: spot(scaleH(r.H, img.k)) }; }).filter(Boolean).sort((a, b) => b.s - a.s);
   const win = finish(ends[0]); if (!win) return null;
   const second = ends[1] && far(ends[0].at, ends[1].at) > 12 ? ends[1].s : 0;
   return { ...win, sure: win.score > 0.6 && win.score - second > 0.08, rival: Math.round(second * 1000) / 1000 };
