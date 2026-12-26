@@ -22,7 +22,7 @@ test('真实 JPG 照片不用给坐标：输出 JSON、标注图和小图', () =
   const out = path.join(tmp, 'r.png'), crops = path.join(tmp, 'crops'), c = cli('check', real, '--photo', path.join(real, 'photo-top.jpg'), '--json', '-o', out, '--crops', crops);
   assert.equal(c.status, 1, c.stderr);
   const j = JSON.parse(c.stdout), bad = j.results.filter(r => r.result === 'missing');
-  assert.equal(j.located.by, 'auto'); assert.deepEqual(bad.map(r => r.designator), ['C4', 'J3']); assert.equal(j.summary.missing, 2);
+  assert.equal(j.located.by, 'auto'); assert.deepEqual(bad.map(r => r.designator), ['C4', 'J3']); assert.match(bad[0].reason, /DNP opt.*不用焊/); assert.doesNotMatch(bad[1].reason, /不用焊/); assert.equal(j.summary.missing, 2);
   assert.ok(bad.every(r => fs.statSync(r.crop).size > 1000)); assert.ok(fs.statSync(out).size > 100000);
   assert.equal(fs.readdirSync(crops).length, j.summary.missing + j.summary.unsure);
 });

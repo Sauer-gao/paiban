@@ -201,7 +201,7 @@ function judge(photo, board, H, side, map, gain) {
     const through = comp.pads.filter(p => p.hole), filled = through.filter(p => { const c = look([p.center])[0], ring = look(padPoints(p)).map(toLab); return c && ring.length && toLab(c)[0] > middle(ring)[0] - 12 && !(behind && colorDist(toLab(c), behind) < 15); });
     if (through.length && filled.length > through.length / 2) return say(RESULT.UNSURE, '孔里像是有焊锡，请人工看一眼', score);
     if (!through.length && atEdge(comp)) return say(RESULT.UNSURE, WHY.edge, score);
-    return say(RESULT.MISSING, '本体位置露出了板面', score);
+    return say(RESULT.MISSING, '本体位置露出了板面' + (comp.dnp ? `。工程里的值写着“${comp.value}”，可能本来就不用焊` : ''), score);
   });
 }
 

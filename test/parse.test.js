@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildBoard } from '../src/board.js';
+import { buildBoard, notFitted } from '../src/board.js';
 import { loadPcb, openProject } from '../src/eprj3.js';
 import { arcPoints, flattenPath, homography, project } from '../src/geom.js';
 import { parseContainer, parseLine } from '../src/project.js';
@@ -16,6 +16,11 @@ test('同一记录取时钟大的，空内容算删除', () => {
   assert.deepEqual(d.records.map(r => r.body.v), [2]);
 });
 test('坏行报出文件名和行号', () => assert.throws(() => parseContainer('{"type":"DOCHEAD"}||{}|\n坏的', 'P.epcb2'), /P\.epcb2 第 2 行/));
+test('从 KiCad 转来的工程，值写在封装里也读得到；写着不焊的认得出', () => {
+  const c = buildBoard(loadPcb(openProject(sampleDir + '/../powermux54'))).components, v = d => c.find(x => x.designator === d).value;
+  assert.equal(v('C4'), 'DNP opt. 22uF 100V'); assert.equal(v('C1'), '100nF 100V'); assert.deepEqual(c.filter(x => x.dnp).map(x => x.designator), ['C4']);
+  for (const s of ['DNP', '10k/DNP', 'NC', 'NC/0603', '0.1uF(NC)', '不贴']) assert.ok(notFitted(s), s); for (const s of ['', 'NC7SZ00', 'NCP1117', 'SYNC', '10nF', 'SW_NC']) assert.ok(!notFitted(s), s);
+});
 test('官方样例：每个焊盘都落在同一网络的走线端点上', () => {
   const b = buildBoard(loadPcb(openProject(sampleDir)));
   assert.deepEqual(b.components.map(c => c.designator), ['C1', 'C2', 'R1', 'R2', 'R3', 'R4']);

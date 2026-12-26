@@ -164,7 +164,7 @@ async function fromEditor() {
   say('正在读编辑器里打开的工程…'); $('edit').disabled = true;
   try {
     const name = await host.dmt_Project.getCurrentProjectInfo().then(p => p?.friendlyName, () => null), now = await host.dmt_Pcb.getCurrentPcbInfo().catch(() => null);
-    const file = await host.sys_FileManager.getProjectFile(name || '当前工程', undefined, 'epro2').catch(() => { throw new Error('插件没有读取工程的权限。请到“高级 > 扩展管理器”，给“拍板”打开“工程管理 > 下载工程”，再点“读当前工程”。也可以点“选文件”，自己放一个导出的 .epro2。'); });
+    const file = await host.sys_FileManager.getProjectFile(name || '当前工程', undefined, 'epro2').catch(() => { throw new Error('编辑器不让读取这个工程。如果是多人协作的在线工程，请让工程管理员给你“下载工程”的权限，再点“读当前工程”。也可以点“选文件”，自己放一个导出的 .epro2。'); });
     if (!file) throw new Error('没有读到工程。请先打开一个工程，再点“读当前工程”。');
     await take([{ path: /\.epro2$/i.test(file.name ?? '') ? file.name : (file.name || name || '当前工程') + '.epro2', file }], now);
   } catch (e) { say(esc(e.message), true); } finally { $('edit').disabled = false; }
@@ -176,7 +176,7 @@ async function reveal(c) {
     const now = await host.dmt_Pcb.getCurrentPcbInfo(), other = pcbs.find(x => isPcb(x, now)); if (other && other !== p) return `请先在编辑器里切到 ${p.title}`;
     ok = await host.pcb_SelectControl.doCrossProbeSelect([c.designator], undefined, undefined, true, true); await host.pcb_Document.navigateToCoordinates(c.x, c.y);
   } catch { ok = false; }
-  return ok ? '已经选中' : '没有选中，请在编辑器里搜位号';
+  return ok ? '已经选中，收起这个窗口就能看到' : '没有选中，请在编辑器里搜位号';
 }
 
 // ---- 照片 ----
@@ -349,7 +349,7 @@ function settle(res) {
 }
 /** 用一句话说清结果，再说下一步能做什么。 */
 function tell(first = '') {
-  const n = k => found.filter(r => r.result === k), tip = spots.length ? '' : advice(found), miss = n('missing').map(r => esc(r.designator)), name = miss.slice(0, 6).join('、') + (miss.length > 6 ? ' 等' : ''), left = n('unsure').length;
+  const n = k => found.filter(r => r.result === k), tip = spots.length ? '' : advice(found), dnp = new Set(own ? board.components.filter(c => c.dnp).map(c => c.id) : []), miss = n('missing').map(r => esc(r.designator) + (dnp.has(r.id) ? '（工程写着不焊）' : '')), name = miss.slice(0, 6).join('、') + (miss.length > 6 ? ' 等' : ''), left = n('unsure').length;
   const near = spots.length ? `其中 ${spots.reduce((k, q) => k + q.ids.length, 0)} 个靠近拍就能看清，请对着 ${spots.length} 个蓝框各补拍一张。` : '';
   say(first + (tip ? `<b>${esc(tip)}</b> ` : '')
     + (own ? (miss.length ? `<b class="bad">疑似漏焊 ${miss.length} 个：${name}。</b>` : '没发现漏焊。') + (left ? `还有 ${left} 个拿不准${near ? '。' + near : '，请你看一眼。'}` : '')

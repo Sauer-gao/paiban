@@ -22,6 +22,10 @@ function padPolygon(p) {
     .map(([x, y]) => [x + p.centerX, y + p.centerY]);
 }
 
+/** 值里写了“这个不焊”：DNP、DNI、NC、不贴等。NC 也可能是常闭触点，所以只在它单独写或写在括号里时才算。 */
+const DNP = /(^|[^A-Za-z0-9])(DNP|DNI|DNF|DNM)(?![A-Za-z0-9])|不焊|不贴|不装|空贴|^NC(?![A-Za-z0-9])|[(（]NC[)）]/i;
+export const notFitted = value => DNP.test(value);
+
 /** 不需要焊元件的封装：定位孔、光学定位点、焊接跳线、测试点。 */
 function skipReason(title, pads, pick) {
   if (pads.every(p => p.hole && !p.plated) || /mounting.?hole|mouse.?bite|安装孔|定位孔|邮票孔/i.test(title)) return '安装孔';
@@ -77,15 +81,16 @@ export function buildBoard({ title, docs }) {
     const bottom = body.layerId === LAYER.BOTTOM;
     // 底面元件：封装先沿 X 轴翻转（y 取反），再旋转。用双面板上“焊盘应落在同网络走线端点”验证过。
     const place = p => { const [x, y] = rotate(bottom ? [p[0], -p[1]] : p, body.angle ?? 0); return [x + body.x, y + body.y]; };
+    // 从 KiCad 等软件转来的工程，值写在封装里，编辑器也会这样一层层往下找
+    const value = String(pick('Value') || fpDoc?.records.find(r => r.type === 'ATTR' && r.body.key === 'Value')?.body.value || (String(pick('Name')).startsWith('=') ? '' : pick('Name')) || dev?.title || '');
     const pads = fp.pads.map(p => ({ num: p.num, through: p.layer === LAYER.MULTI, hole: p.hole, plated: p.plated, center: place(p.center), poly: p.poly.map(place) }));
     const designator = own.Designator || id;
     if (!pads.length) art[bottom ? 'bottom' : 'top'].push(...fp.silk.map(s => ({ width: s.width, points: s.points.map(place) }))); // 纯丝印的图标和文字
     if (!fpDoc) warnings.push(`${designator} 找不到封装，跳过`);
-    const name = String(pick('Name')), footprint = fpDoc?.records.find(r => r.type === 'META')?.body.title ?? '';
+    const footprint = fpDoc?.records.find(r => r.type === 'META')?.body.title ?? '';
     return {
       id, designator, side: bottom ? 'bottom' : 'top', x: body.x, y: body.y, angle: body.angle ?? 0,
-      value: String(pick('Value') || (name.startsWith('=') ? '' : name) || dev?.title || ''),
-      footprint, skip: pads.length ? skipReason(footprint, pads, pick) : '', pads,
+      value, dnp: notFitted(value), footprint, skip: pads.length ? skipReason(footprint, pads, pick) : '', pads,
       silk: fp.silk.map(s => ({ width: s.width, points: s.points.map(place) })),
       body: fp.body.map(l => l.map(place)), mark: fp.mark.map(l => l.map(place)),
     };
