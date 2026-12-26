@@ -24,7 +24,7 @@ button:hover,.file:hover{border-color:var(--accent)}button:focus-visible,select:
 .file{position:relative}.file input{position:absolute;opacity:0;width:1px;height:1px;left:0}
 main{flex:1;display:grid;grid-template-columns:minmax(0,1fr);min-height:0}main:has(#side:not([hidden])){grid-template-columns:minmax(0,1fr) 384px}
 #stage{display:flex;flex-direction:column;min-width:0;min-height:0;padding:12px 20px 10px}
-#bar{display:flex;gap:8px;align-items:center;margin-bottom:10px;min-height:36px}#hint{margin:0 auto 0 0;text-wrap:pretty}#hint .bad{background:none;font-weight:600}#hint button{padding:3px 11px;margin:2px 0}
+#bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;min-height:36px}#hint{flex:1 1 400px;margin:0;text-wrap:pretty}#hint .bad{background:none;font-weight:600}#hint button{padding:3px 11px;margin:2px 0}
 #mat{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
 #board{position:relative;overflow:hidden;border-radius:8px;background:var(--mat);max-width:100%;touch-action:pan-y;user-select:none;-webkit-user-select:none}
 #board canvas{display:block;width:100%}#plan{position:absolute;inset:0;height:100%}
@@ -42,7 +42,7 @@ aside{border-left:1px solid var(--line);background:var(--panel);display:flex;fle
 #detail{padding:12px 16px 14px;border-bottom:1px solid var(--line)}
 #detail .pair{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}#detail canvas{width:100%;display:block;border-radius:6px;background:#222}
 #detail figure{margin:0}#detail figcaption{font-size:12px;color:var(--soft);margin-top:3px}
-#detail h2{margin:0;font-size:19px}#detail .meta,#detail .why{color:var(--soft);font-size:13px;overflow-wrap:anywhere}
+#reveal{margin-top:8px;width:100%}#detail h2{margin:0;font-size:19px}#detail .meta,#detail .why{color:var(--soft);font-size:13px;overflow-wrap:anywhere}
 .marks{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}.marks button[aria-pressed=true]{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 #list{list-style:none;margin:0;padding:6px;overflow:auto;flex:1}
 #list button{width:100%;display:flex;gap:10px;align-items:center;text-align:left;border-color:transparent;background:none}
@@ -56,7 +56,7 @@ body.drop::after{content:"松开就开始读";position:fixed;inset:10px;z-index:
 @media (min-width:901px){body{height:100vh}main{min-height:460px}} /* 整块板一屏看全，不用滚动 */
 @media (max-width:1180px){header{flex-direction:column;align-items:stretch;gap:12px}.slots{margin:0}.slot{flex:1}.what{margin-right:auto}}
 @media (max-width:900px){main:has(#side:not([hidden])){grid-template-columns:minmax(0,1fr)}aside{border-left:0;border-top:1px solid var(--line)}}
-@media (max-width:640px){header{padding:12px 14px}.slots{flex-direction:column;gap:8px}.slot button,.slot .file{padding:9px 13px}#stage{padding:10px 0}#bar{padding:0 14px;flex-wrap:wrap}#hint{flex-basis:100%}#foot{padding:0 14px}#board{border-radius:0}#dirBox,kbd{display:none}.marks button{padding:10px}#list{overflow:visible}#list button{padding:10px}#side:not(.all) .fine:not(:has([aria-current=true])){display:none}#side:not(.all) #more{display:block;padding:10px}}
+@media (max-width:640px){header{padding:12px 14px}.slots{flex-direction:column;gap:8px}.slot button,.slot .file{padding:9px 13px}#stage{padding:10px 0}#bar{padding:0 14px}#hint{flex-basis:100%}#foot{padding:0 14px}#board{border-radius:0}#dirBox,kbd{display:none}.marks button{padding:10px}#list{overflow:visible}#list button{padding:10px}#side:not(.all) .fine:not(:has([aria-current=true])){display:none}#side:not(.all) #more{display:block;padding:10px}}
 </style>
 </head>
 <body>
@@ -64,16 +64,16 @@ body.drop::after{content:"松开就开始读";position:fixed;inset:10px;z-index:
   <div><h1>拍板</h1><p id="pitch">焊完拍张照，漏焊的元件自动标出来。</p></div>
   <div class="slots">
     <div class="slot" id="slotP"><i>1</i><div class="what"><b>工程</b><small id="pInfo">嘉立创EDA 导出的 .epro2，或 .eprj3 文件夹</small></div>
-      <label class="file" id="fileBox">选文件<input type="file" id="pFile" multiple></label><label class="file" id="dirBox">选文件夹<input type="file" id="pDir" webkitdirectory></label></div>
+      <button id="edit" hidden>读当前工程</button><label class="file" id="fileBox">选文件<input type="file" id="pFile" multiple></label><label class="file" id="dirBox">选文件夹<input type="file" id="pDir" webkitdirectory></label></div>
     <div class="slot" id="slotF"><i>2</i><div class="what"><b>照片</b><small id="fInfo">从正上方拍，四个角都拍到，避开反光</small></div>
       <button id="demo" hidden>用示例照片试试</button><label class="file main">选照片<input type="file" id="fFile" accept="image/*"></label></div>
   </div>
 </header>
 <main>
   <section id="stage">
-    <div id="bar"><p id="hint" role="status"></p><select id="pcb" hidden aria-label="选哪块 PCB"></select><button id="flip" hidden></button><button id="again" hidden>重新定位</button><button id="save" hidden>导出结果</button></div>
+    <div id="bar"><p id="hint" role="status"></p><select id="pcb" hidden aria-label="选哪块 PCB"></select><button id="flip" hidden></button><label class="file main" id="near" hidden>补拍特写<input type="file" id="nFile" accept="image/*" multiple></label><button id="again" hidden>重新定位</button><button id="save" hidden>导出结果</button></div>
     <div id="mat"><div id="board"><canvas id="photo"></canvas><canvas id="plan"></canvas><div id="cut" role="slider" tabindex="0" aria-label="照片和工程图的分界线" aria-valuemin="0" aria-valuemax="100" hidden><b>照片</b><b>工程图</b></div></div></div>
-    <div id="foot"><span id="legend" hidden>红框疑似漏焊，黄框要人工看，绿框有元件，红点是 1 脚。</span><span>文件只在这台设备上处理，不会上传。</span><span id="credit"></span></div>
+    <div id="foot"><span id="legend" hidden>红框疑似漏焊，黄框要人工看，绿框有元件，红点是 1 脚，蓝色虚线框是建议补拍的地方。</span><span>文件只在这台设备上处理，不会上传。</span><span id="credit"></span></div>
   </section>
   <aside hidden id="side"><div id="sum"></div><div id="detail"></div><ul id="list"></ul><button id="more"></button></aside>
 </main>
@@ -199,6 +199,11 @@ function mul(a, b) {
 function project(H, [x, y]) {
   const w = H[6] * x + H[7] * y + H[8];
   return [(H[0] * x + H[1] * y + H[2]) / w, (H[3] * x + H[4] * y + H[5]) / w];
+}
+
+function inverse([a, b, c, d, e, f, g, h, i]) {
+  const A = e * i - f * h, B = f * g - d * i, C = d * h - e * g, t = a * A + b * B + c * C;
+  return [A, c * h - b * i, b * f - c * e, B, a * i - c * g, c * d - a * f, C, b * g - a * h, a * e - b * d].map(v => v / t);
 }
 // 颜色计算。浏览器和 Node 共用。
 
@@ -389,7 +394,7 @@ function flatten(photo, board, H, side = 'top') {
 }
 
 const RESULT = { MISSING: 'missing', PRESENT: 'present', UNSURE: 'unsure' };
-const WHY = { small: '照片里这个元件太小，请靠近一点拍', color: '板子颜色和元件接近，请人工看一眼' };
+const WHY = { small: '照片里这个元件太小，请靠近一点拍', color: '板子颜色和元件接近，请人工看一眼', frame: '里面还有别的元件，像是插座或外框，请人工看一眼', noBoard: '元件下面几乎全是焊盘和丝印，没有可比较的板面', edge: '焊盘贴着板边，本体可能伸在板外，请人工看一眼' };
 
 const kindAt = (map, p) => { const [x, y] = map.px(p), a = Math.floor(x), b = Math.floor(y); return a < 0 || b < 0 || a >= map.w || b >= map.h ? -1 : b * map.w + a; };
 
@@ -484,26 +489,36 @@ function backdrop(map, look) {
 }
 
 /**
- * 逐个元件判断是否漏焊。只在证据足够时下结论，否则返回 unsure 并说明原因。
- * H 是从板子坐标到照片像素的单应矩阵。
+ * 照片偏暗时要乘多少倍。板上最亮的是焊盘和白字，拍得正常时接近全白，用它们当参照。
+ * 参照够亮就不动（返回 1）；最多提到 3 倍，再暗的照片里噪点太多，提亮了也不可信。
  */
-function inspect(photo, board, H, side = 'top') {
-  const map = paintBoard(board, side, { size: 2000, grow: 3 });
-  const [mid, ...near] = [[0, 0], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]].map(([x, y]) => judge(photo, board, mul([1, 0, x, 0, 1, y, 0, 0, 1], H), side, map));
+function lift(map, look) {
+  const all = []; for (let k = 0; k < map.kind.length; k++) if (map.kind[k] !== KIND.OUT) all.push(k);
+  const step = Math.max(1, Math.floor(all.length / 20000)), lum = look(all.filter((_, i) => i % step === 0).map(k => project(map.toBoard, [k % map.w + 0.5, Math.floor(k / map.w) + 0.5]))).map(c => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]).sort((a, b) => a - b);
+  const top = lum[Math.floor(0.99 * (lum.length - 1))] ?? 255; return top < 180 ? Math.min(3, 240 / Math.max(1, top)) : 1;
+}
+
+/**
+ * 逐个元件判断是否漏焊。只在证据足够时下结论，否则返回 unsure 并说明原因。
+ * H 是从板子坐标到照片像素的单应矩阵。slack 是定位可能差多少像素。
+ */
+function inspect(photo, board, H, side = 'top', slack = 1.2) {
+  const map = paintBoard(board, side, { size: 2000, grow: 3 }), gain = lift(map, pts => pts.map(p => sample(photo, ...project(H, p))).filter(Boolean));
+  const [mid, ...near] = [[0, 0], [slack, 0], [-slack, 0], [0, slack], [0, -slack]].map(([x, y]) => judge(photo, board, mul([1, 0, x, 0, 1, y, 0, 0, 1], H), side, map, gain));
   // 定位差一两个像素是常事。挪一点就不成立的结论交给人看。说“有元件”要更严：说错了就没人再去看那个位置。
   const holds = (r, i) => near.every(l => r.result === RESULT.PRESENT ? l[i].result === RESULT.PRESENT : l[i].result !== RESULT.PRESENT);
   return mid.map((r, i) => r.result === RESULT.UNSURE || holds(r, i) ? r : { ...r, result: RESULT.UNSURE, reason: '证据不够清楚，请人工看一眼' });
 }
 
-function judge(photo, board, H, side, map) {
+function judge(photo, board, H, side, map, gain) {
   const rim = outlineOf(board).main, atEdge = c => c.pads.filter(p => p.poly.some(q => rim.some((a, i) => distToSegment(q, a, rim[(i + 1) % rim.length]) < 15))).length > c.pads.length / 2;
-  const look = pts => pts.map(p => sample(photo, ...project(H, p))).filter(Boolean), { colors: whole, base } = boardColors(map, look), behind = backdrop(map, look);
+  const raw = pts => pts.map(p => sample(photo, ...project(H, p))).filter(Boolean), look = gain === 1 ? raw : pts => raw(pts).map(c => c.map(v => Math.min(255, v * gain))), { colors: whole, base } = boardColors(map, look), behind = backdrop(map, look);
   return board.components.filter(c => c.side === side && !c.skip).map(comp => {
     const say = (result, reason, score = null) => ({ id: comp.id, designator: comp.designator, result, reason, score });
-    if (comp.frame) return say(RESULT.UNSURE, '里面还有别的元件，像是插座或外框，请人工看一眼');
+    if (comp.frame) return say(RESULT.UNSURE, WHY.frame);
     const o = project(H, [comp.x, comp.y]), a = project(H, [comp.x + 10, comp.y]), b = project(H, [comp.x, comp.y + 10]);
     const pxPerMil = Math.sqrt(Math.abs((a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]))) / 10;
-    if (gapPoints(comp, map).points.length < 20) return say(RESULT.UNSURE, '元件下面几乎全是焊盘和丝印，没有可比较的板面');
+    if (gapPoints(comp, map).points.length < 20) return say(RESULT.UNSURE, WHY.noBoard);
     // 离焊盘越远越干净，所以先要求远一点，不够再放宽。
     let gap; for (const px of [3, 2, 1]) { gap = gapPoints(comp, map, px / pxPerMil); if (gap.points.length >= 20 && gap.points.length * gap.cell * pxPerMil ** 2 >= 30) break; }
     if (gap.points.length < 10 || gap.points.length * gap.cell * pxPerMil ** 2 < 14) return say(RESULT.UNSURE, WHY.small);
@@ -529,14 +544,16 @@ function judge(photo, board, H, side, map) {
     if (share < 0.35) return say(RESULT.PRESENT, '本体位置的颜色和板面明显不同', score);
     // 黑板或白板上，元件本体可能和板面同色，不能凭颜色说漏焊。太暗时看到的颜色多半来自灯光，也不能信。
     if (chroma(base) < 9 || base[0] < 18) return say(RESULT.UNSURE, WHY.color, score);
-    if (tint > 0.58 && chroma(base) > 20) return say(RESULT.PRESENT, '本体位置没有板子的颜色', score);
-    if (share < 0.6 || tint > 0.4) return say(RESULT.UNSURE, '看不准，请人工看一眼', score);
+    // 色调偏灰，但大部分点又像板面：两个证据打架，不下结论（黄色灯光下的蓝板子就是这样）。
+    if (share < 0.6 && tint > 0.58 && chroma(base) > 20) return say(RESULT.PRESENT, '本体位置没有板子的颜色', score);
+    // 提亮会把噪点一起放大，颜色没那么可信，要更像板面才能说漏焊。
+    if (share < 0.6 || tint > (gain > 1 ? 0.3 : 0.4)) return say(RESULT.UNSURE, '看不准，请人工看一眼', score);
     // 真空着的话，焊盘应当是金属色，和旁边的板面不一样；一样说明有东西整个盖住了，或者这块板上根本没有这几个焊盘。
     if (colorDist(pad, mid) < 14) return say(RESULT.UNSURE, '看不到焊盘，请人工看一眼', score);
     // 插件的孔里如果看到的是焊锡，说明已经焊过，只是本体不在设计文件说的位置（例如换成了弯脚排针）。
     const through = comp.pads.filter(p => p.hole), filled = through.filter(p => { const c = look([p.center])[0], ring = look(padPoints(p)).map(toLab); return c && ring.length && toLab(c)[0] > middle(ring)[0] - 12 && !(behind && colorDist(toLab(c), behind) < 15); });
     if (through.length && filled.length > through.length / 2) return say(RESULT.UNSURE, '孔里像是有焊锡，请人工看一眼', score);
-    if (!through.length && atEdge(comp)) return say(RESULT.UNSURE, '焊盘贴着板边，本体可能伸在板外，请人工看一眼', score);
+    if (!through.length && atEdge(comp)) return say(RESULT.UNSURE, WHY.edge, score);
     return say(RESULT.MISSING, '本体位置露出了板面', score);
   });
 }
@@ -643,26 +660,26 @@ function solveSym(A, b, n) {
   return b;
 }
 
-/** 细调：反复求一个小的单应修正，使照片和样板的差最小。 */
-function refine(map, H, t, r, steps) {
+/** 细调：反复求一个小的单应修正，使照片和样板的差最小。n 是 6 时只调平移、转角和拉伸，不动远近。 */
+function refine(map, H, t, r, steps, n = 8) {
   const { w, h, W } = t, T = t.BT[r], kx = t.toUnit[0]; let best = { H, s: scoreAt(map, H, t, r) };
   for (let it = 0; it < steps; it++) {
-    const L = masked(warp(map, H, t), t, r); let n = 0, sl = 0, st = 0, slt = 0, stt = 0;
-    for (let i = 0; i < L.length; i++) { n += W[i]; sl += W[i] * L[i]; st += W[i] * T[i]; slt += W[i] * L[i] * T[i]; stt += W[i] * T[i] * T[i]; }
-    const g = (slt - sl * st / n) / (stt - st * st / n || 1); if (!(g > 0.02)) break;
-    const o = (sl - g * st) / n, A = Array.from({ length: 8 }, () => new Float64Array(8)), b = new Float64Array(8), J = new Float64Array(8);
+    const L = masked(warp(map, H, t), t, r); let m = 0, sl = 0, st = 0, slt = 0, stt = 0;
+    for (let i = 0; i < L.length; i++) { m += W[i]; sl += W[i] * L[i]; st += W[i] * T[i]; slt += W[i] * L[i] * T[i]; stt += W[i] * T[i] * T[i]; }
+    const g = (slt - sl * st / m) / (stt - st * st / m || 1); if (!(g > 0.02)) break;
+    const o = (sl - g * st) / m, A = Array.from({ length: n }, () => new Float64Array(n)), b = new Float64Array(n), J = new Float64Array(8);
     for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
       const i = y * w + x, k = W[i]; if (!k) continue;
       const gx = (L[i + 1] - L[i - 1]) / 2 / kx, gy = (L[i + w] - L[i - w]) / 2 / kx, e = g * T[i] + o - L[i];
       const X = kx * (x + 0.5) + t.toUnit[2], Y = kx * (y + 0.5) + t.toUnit[5], q = -(gx * X + gy * Y);
       J[0] = gx * X; J[1] = gx * Y; J[2] = gx; J[3] = gy * X; J[4] = gy * Y; J[5] = gy; J[6] = q * X; J[7] = q * Y;
-      for (let a = 0; a < 8; a++) { const v = k * J[a]; b[a] += v * e; for (let c = a; c < 8; c++) A[a][c] += v * J[c]; }
+      for (let a = 0; a < n; a++) { const v = k * J[a]; b[a] += v * e; for (let c = a; c < n; c++) A[a][c] += v * J[c]; }
     }
-    let trace = 0; for (let a = 0; a < 8; a++) trace += A[a][a];
-    for (let a = 0; a < 8; a++) { for (let c = 0; c < a; c++) A[a][c] = A[c][a]; A[a][a] += 1e-3 * trace / 8 + 1e-9; }
-    const d = solveSym(A, b, 8); if (!d) break;
+    let trace = 0; for (let a = 0; a < n; a++) trace += A[a][a];
+    for (let a = 0; a < n; a++) { for (let c = 0; c < a; c++) A[a][c] = A[c][a]; A[a][a] += 1e-3 * trace / n + 1e-9; }
+    const d = solveSym(A, b, n); if (!d) break;
     const big = Math.max(...d.map(Math.abs)), lim = 0.08, f = big > lim ? lim / big : 1;
-    H = mul(H, [1 + f * d[0], f * d[1], f * d[2], f * d[3], 1 + f * d[4], f * d[5], f * d[6], f * d[7], 1]);
+    H = mul(H, [1 + f * d[0], f * d[1], f * d[2], f * d[3], 1 + f * d[4], f * d[5], f * (d[6] ?? 0), f * (d[7] ?? 0), 1]);
     const s = scoreAt(map, H, t, r); if (s > best.s) best = { H, s };
     if (big < 2e-4) break;
   }
@@ -893,6 +910,212 @@ function align(photo, board, side = 'top', hint = null) {
   const win = finish(ends[0]); if (!win) return null;
   const second = ends[1] && far(ends[0].at, ends[1].at) > 12 ? ends[1].s : 0;
   return { ...win, sure: win.score > 0.65 && win.score - second > 0.08, rival: Math.round(second * 1000) / 1000 };
+}
+
+/**
+ * 特写和工程图细对。H 是大致位置（板子坐标 → 特写像素），只拿特写拍到的那一块来比，只许小范围微调。
+ * 返回 { H, score, before, moved }：score 是样板和照片的相关系数，before 是微调以前的，moved 是挪了多少（占特写长边的比例）。
+ */
+function matchTemplate(close, board, side, H) {
+  const W = close.width, h = close.height, G = inverse(H), quad = [[0, 0], [W, 0], [W, h], [0, h]].map(p => project(G, p)), b = bbox(quad), { minX, minY, maxX, maxY } = board.box;
+  const box = { minX: Math.max(minX, b.minX), minY: Math.max(minY, b.minY), maxX: Math.min(maxX, b.maxX), maxY: Math.min(maxY, b.maxY) }; if (!(Math.min(box.maxX - box.minX, box.maxY - box.minY) > 20)) return null;
+  const t = prepare(partTemplate(board, side, box, quad, 420), [4, 2, 1]), img = shrink(close, 1100), lab = labImage(img), start = scaleH(boardToUnit(H, t), img.k);
+  let best = null;
+  for (const colors of maskOptions(img, lab, start, t)) { const map = likeness(img, lab, colors); let cur = { H: start }; for (const r of [4, 2, 1]) cur = refine(map, cur.H, t, r, 8, 6); const before = scoreAt(map, start, t, 1), s = Math.max(before, cur.s); if (!best || s > best.s) best = { s, before, H: cur.H, after: cur.s }; }
+  if (!best) return null;
+  const out = unitToBoard(scaleH(best.H, 1 / img.k), t), moved = Math.max(...[[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]].map(([x, y]) => { const p = [x * W, y * h], q = project(out, project(G, p)); return Math.hypot(q[0] - p[0], q[1] - p[1]); })) / Math.max(W, h);
+  const use = moved < 0.015 && best.after > best.before, three = v => Math.round(v * 1000) / 1000;
+  return { H: use ? out : H, score: three(use ? best.after : best.before), before: three(best.before), moved: three(moved), use };
+}
+/** 板子一部分的样板。quad 是特写四角在板子上的位置，拍不到的地方不参与比较。 */
+function partTemplate(board, side, box, quad, size) {
+  const long = Math.max(box.maxX - box.minX, box.maxY - box.minY), all = Math.max(board.box.maxX - board.box.minX, board.box.maxY - board.box.minY), full = makeTemplate(board, side, Math.round(size * all / long)), M = inverse(full.toUnit);
+  const px = p => project(M, [(p[0] - full.cx) / full.R, (p[1] - full.cy) / full.R]), c = bbox([[box.minX, box.minY], [box.maxX, box.maxY]].map(px)), m = Math.round(0.03 * size), x0 = Math.max(0, Math.floor(c.minX) - m), y0 = Math.max(0, Math.floor(c.minY) - m), w = Math.min(full.w, Math.ceil(c.maxX) + m) - x0, h = Math.min(full.h, Math.ceil(c.maxY) + m) - y0;
+  const inside = new Uint8Array(w * h), mid = [0, 1].map(k => quad.reduce((s, p) => s + p[k], 0) / 4); fillPolygon(w, h, quad.map(p => { const [x, y] = px([mid[0] + (p[0] - mid[0]) * 0.97, mid[1] + (p[1] - mid[1]) * 0.97]); return [x - x0, y - y0]; }), i => { inside[i] = 1; });
+  const T = new Float32Array(w * h), W = new Float32Array(w * h), bare = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x, j = (y + y0) * full.w + x + x0; T[i] = full.T[j]; W[i] = inside[i] ? full.W[j] : 0; if (T[i] && W[i] === 1) bare.push(i); }
+  const cx = (box.minX + box.maxX) / 2, cy = (box.minY + box.maxY) / 2, R = long / 2, toBoard = mul(mul([full.R, 0, full.cx, 0, full.R, full.cy, 0, 0, 1], full.toUnit), [1, 0, x0, 0, 1, y0, 0, 0, 1]);
+  return { T, W, bare, w, h, toUnit: mul([1 / R, 0, -cx / R, 0, 1 / R, -cy / R, 0, 0, 1], toBoard), cx, cy, R };
+}
+// 补拍的特写：和整板照片对上位置，算出“板子坐标 → 特写像素”的单应矩阵。浏览器和 Node 共用。
+//
+// 先在两张照片里找相同的小图案（不怕远近、转向和明暗不同），由它们投票得出特写拍的是哪一块；
+// 再拿特写和工程图细对一遍。两边都对得上才算数，否则请人重拍，不猜。
+
+
+
+
+
+function gauss(src, w, h, sigma) {
+  const r = Math.max(1, Math.ceil(3 * sigma)), k = Array.from({ length: 2 * r + 1 }, (_, i) => Math.exp(-((i - r) ** 2) / (2 * sigma * sigma))), sum = k.reduce((a, b) => a + b, 0), K = Float32Array.from(k, v => v / sum);
+  const mid = new Float32Array(w * h), out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 0; for (let i = -r; i <= r; i++) s += K[i + r] * src[y * w + Math.max(0, Math.min(w - 1, x + i))]; mid[y * w + x] = s; }
+  for (let y = 0; y < h; y++) { const row = y * w; for (let i = -r; i <= r; i++) { const from = Math.max(0, Math.min(h - 1, y + i)) * w, c = K[i + r]; for (let x = 0; x < w; x++) out[row + x] += c * mid[from + x]; } }
+  return out;
+}
+const half = (src, w, h) => { const W = w >> 1, H = h >> 1, out = new Float32Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) out[y * W + x] = src[2 * y * w + 2 * x]; return out; };
+/** 放大一倍，小照片能多找到一些图案。 */
+function double(src, w, h) {
+  const W = 2 * w, H = 2 * h, out = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const u = Math.min(w - 1, x / 2), v = Math.min(h - 1, y / 2), a = u | 0, b = v | 0, a1 = Math.min(w - 1, a + 1), b1 = Math.min(h - 1, b + 1), p = u - a, q = v - b; out[y * W + x] = (src[b * w + a] * (1 - p) + src[b * w + a1] * p) * (1 - q) + (src[b1 * w + a] * (1 - p) + src[b1 * w + a1] * p) * q; }
+  return out;
+}
+
+const LEVELS = 3, SIGMA = 1.6;
+/** 找出有特点的点，每个点带位置、大小、方向和一段 128 个数的描述（SIFT 的做法）。 */
+function features(img, most = 2500) {
+  let w = img.width, h = img.height, g = new Float32Array(w * h), unit = 1; const d = img.data, found = [];
+  for (let i = 0; i < g.length; i++) g[i] = (0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]) / 255;
+  let had = 0.5; if (Math.max(w, h) < 900) { g = double(g, w, h); w *= 2; h *= 2; unit = 0.5; had = 1; }
+  g = gauss(g, w, h, Math.sqrt(SIGMA ** 2 - had ** 2));
+  for (; Math.min(w, h) >= 24; unit *= 2) {
+    const G = [g], D = [];
+    for (let s = 1; s < LEVELS + 3; s++) { const a = SIGMA * 2 ** ((s - 1) / LEVELS); G.push(gauss(G[s - 1], w, h, a * Math.sqrt(2 ** (2 / LEVELS) - 1))); const x = new Float32Array(w * h); for (let i = 0; i < x.length; i++) x[i] = G[s][i] - G[s - 1][i]; D.push(x); }
+    for (let s = 1; s <= LEVELS; s++) for (let y = 6; y < h - 6; y++) for (let x = 6; x < w - 6; x++) {
+      const i = y * w + x, v = D[s][i], a = Math.abs(v); if (a < 0.008) continue;
+      let top = true; for (let k = -1; k <= 1 && top; k++) for (let j = -1; j <= 1 && top; j++) for (let l = -1; l <= 1; l++) { if (!k && !j && !l) continue; const q = D[s + k][i + j * w + l]; if (v > 0 ? q >= v : q <= v) { top = false; break; } }
+      if (!top) continue;
+      const E = D[s], xx = E[i + 1] + E[i - 1] - 2 * v, yy = E[i + w] + E[i - w] - 2 * v, xy = (E[i + w + 1] - E[i + w - 1] - E[i - w + 1] + E[i - w - 1]) / 4, tr = xx + yy, det = xx * yy - xy * xy;
+      if (det <= 0 || tr * tr * 10 > det * 121) continue; // 只在一个方向上有变化的（直边），位置定不准
+      const dx = (E[i + 1] - E[i - 1]) / 2, dy = (E[i + w] - E[i - w]) / 2, ox = Math.max(-0.5, Math.min(0.5, -(yy * dx - xy * dy) / det)), oy = Math.max(-0.5, Math.min(0.5, -(xx * dy - xy * dx) / det));
+      found.push({ a, x: x + ox, y: y + oy, s, sig: SIGMA * 2 ** (s / LEVELS), unit, G: G[s], w, h });
+    }
+    g = half(G[LEVELS], w, h); w >>= 1; h >>= 1;
+  }
+  found.sort((a, b) => b.a - a.a); return found.slice(0, most).flatMap(describe);
+}
+const grad = (f, x, y) => { const X = Math.round(x), Y = Math.round(y); if (X < 1 || Y < 1 || X >= f.w - 1 || Y >= f.h - 1) return null; const i = Y * f.w + X; return [(f.G[i + 1] - f.G[i - 1]) / 2, (f.G[i + f.w] - f.G[i - f.w]) / 2]; };
+function describe(f) {
+  const bins = new Float32Array(36), r = Math.round(4.5 * f.sig);
+  for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) { const q = grad(f, f.x + i, f.y + j); if (!q || i * i + j * j > r * r) continue; bins[Math.floor((Math.atan2(q[1], q[0]) / (2 * Math.PI) + 1) * 36) % 36] += Math.hypot(...q) * Math.exp(-(i * i + j * j) / (2 * (1.5 * f.sig) ** 2)); }
+  for (let k = 0; k < 2; k++) { const c = bins.slice(); for (let i = 0; i < 36; i++) bins[i] = (c[(i + 35) % 36] + 2 * c[i] + c[(i + 1) % 36]) / 4; }
+  const top = Math.max(...bins), out = [];
+  for (let i = 0; i < 36; i++) {
+    const l = bins[(i + 35) % 36], c = bins[i], n = bins[(i + 1) % 36]; if (c < 0.8 * top || c <= l || c < n) continue;
+    const dir = (i + 0.5 + 0.5 * (l - n) / (l - 2 * c + n)) * Math.PI / 18, C = Math.cos(dir), S = Math.sin(dir), v = new Float32Array(128);
+    for (let b = 0; b < 16; b++) for (let a = 0; a < 16; a++) {
+      const p = (a - 7.5) / 4, q = (b - 7.5) / 4, e = grad(f, f.x + 3 * f.sig * (p * C - q * S), f.y + 3 * f.sig * (p * S + q * C)); if (!e) continue;
+      const m = Math.hypot(e[0], e[1]) * Math.exp(-(p * p + q * q) / 8), o = ((Math.atan2(e[1], e[0]) - dir) / (2 * Math.PI) + 2) % 1 * 8, u = p + 1.5, t = q + 1.5, u0 = Math.floor(u), t0 = Math.floor(t), o0 = Math.floor(o);
+      for (let k = 0; k < 8; k++) { const x = u0 + (k & 1), y = t0 + (k >> 1 & 1); if (x < 0 || y < 0 || x > 3 || y > 3) continue; const z = (o0 + (k >> 2)) % 8; v[(y * 4 + x) * 8 + z] += m * (k & 1 ? u - u0 : 1 - u + u0) * (k & 2 ? t - t0 : 1 - t + t0) * (k & 4 ? o - o0 : 1 - o + o0); }
+    }
+    let n2 = Math.hypot(...v) || 1; for (let k = 0; k < 128; k++) v[k] = Math.min(0.2, v[k] / n2); n2 = Math.hypot(...v) || 1; for (let k = 0; k < 128; k++) v[k] /= n2;
+    out.push({ x: (f.x + 0.5) * f.unit, y: (f.y + 0.5) * f.unit, size: f.sig * f.unit, dir, v });
+  }
+  return out;
+}
+
+/** 每个点在另一张照片里最像的那个。和第二像的差不多就不算，重复的图案（排针、灯珠）会这样被去掉。 */
+function pairs(from, to) {
+  const out = [];
+  for (const a of from) {
+    let b1 = Infinity, b2 = Infinity, hit = null;
+    for (const b of to) { let s = 0; const p = a.v, q = b.v; for (let k = 0; k < 128 && s < b2; k += 8) for (let j = k; j < k + 8; j++) { const e = p[j] - q[j]; s += e * e; } if (s < b1) { if (hit && Math.hypot(hit.x - b.x, hit.y - b.y) > 3) b2 = b1; b1 = s; hit = b; } else if (s < b2 && Math.hypot(hit.x - b.x, hit.y - b.y) > 3) b2 = s; }
+    if (hit && b1 < 0.72 * b2) out.push([a, hit]);
+  }
+  return out;
+}
+
+/** 每一对都能推出一种摆法，看有多少对同意，取同意最多的，再用同意的点算出单应矩阵。返回 整板像素 → 特写像素。 */
+function vote(list, size) {
+  const err = (H, [a, b]) => { const p = project(H, [b.x, b.y]); return Math.hypot(p[0] - a.x, p[1] - a.y); }, turn = (a, b) => Math.abs(((a - b) / (2 * Math.PI) % 1 + 1.5) % 1 - 0.5) * 2 * Math.PI; let best = [];
+  for (const [a, b] of list) {
+    const k = a.size / b.size, t = a.dir - b.dir, c = k * Math.cos(t), s = k * Math.sin(t), H = [c, -s, a.x - c * b.x + s * b.y, s, c, a.y - s * b.x - c * b.y, 0, 0, 1];
+    const ok = list.filter(m => turn(m[0].dir - m[1].dir, t) < 0.5 && Math.abs(Math.log(m[0].size / m[1].size / k)) < 0.5 && err(H, m) < 0.06 * size); if (ok.length > best.length) best = ok;
+  }
+  if (best.length < 6) return null;
+  let H = null; for (const lim of [0.04, 0.02, 0.012, 0.008, 0.008]) {
+    try { H = homography(best.map(m => [m[1].x, m[1].y]), best.map(m => [m[0].x, m[0].y])); } catch { return null; }
+    const next = list.filter(m => err(H, m) < lim * size); if (next.length < 6) return null; best = next;
+  }
+  return { H, n: new Set(best.map(m => Math.round(m[1].x) + ',' + Math.round(m[1].y))).size };
+}
+
+const at = (k, H) => mul([k, 0, 0, 0, k, 0, 0, 0, 1], H);
+/** 整板照片的图案只用找一次，补拍几张都能用。H 是整板照片的定位结果。 */
+function closeupBase(photo, board, H) {
+  const { minX, minY, maxX, maxY } = board.box, b = bbox([[minX, minY], [maxX, minY], [maxX, maxY], [minX, maxY]].map(p => project(H, p))), m = 0.05 * Math.max(b.maxX - b.minX, b.maxY - b.minY);
+  const x0 = Math.max(0, Math.floor(b.minX - m)), y0 = Math.max(0, Math.floor(b.minY - m)), w = Math.min(photo.width, Math.ceil(b.maxX + m)) - x0, h = Math.min(photo.height, Math.ceil(b.maxY + m)) - y0, data = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) data.set(photo.data.subarray(((y0 + y) * photo.width + x0) * 4, ((y0 + y) * photo.width + x0 + w) * 4), y * w * 4);
+  const img = shrink({ data, width: w, height: h }, 1400);
+  return { list: features(img, 3500), H: at(img.k, mul([1, 0, -x0, 0, 1, -y0, 0, 0, 1], H)) };
+}
+/** 返回 { H, sure, pairs, score }，或 null。H：板子坐标 → 特写像素。 */
+function alignCloseup(base, close, board, side = 'top') {
+  const img = shrink(close, 1100), size = Math.max(img.width, img.height), v = vote(pairs(features(img, 2500), base.list), size); if (!v) return null;
+  const first = at(1 / img.k, mul(v.H, base.H)), fine = matchTemplate(close, board, side, first);
+  const use = v.n < 40 && !!fine?.use, score = (use ? fine?.score : fine?.before) ?? 0; // 配得多的时候，投票得出的位置已经很准，细对反而可能带偏
+  return { H: use ? fine.H : first, pairs: v.n, score, sure: v.n >= 10 && score > 0.45 };
+}
+
+/** 边缘有多宽（像素）。对准焦的照片大约 2 到 3，越糊越宽。取最分明的那些边缘的中位数。 */
+function edgeWidth(img) {
+  const { width: w, height: h, data: d } = img, g = new Float32Array(w * h), all = []; for (let i = 0; i < g.length; i++) g[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+  const s = gauss(g, w, h, 0.8), R = 12;
+  for (let y = R; y < h - R; y += 2) for (let x = R; x < w - R; x += 2) { const i = y * w + x, a = Math.abs(s[i + 1] - s[i - 1]) / 2, b = Math.abs(s[i + w] - s[i - w]) / 2; if (Math.max(a, b) > 3 && Math.min(a, b) < 0.4 * Math.max(a, b)) all.push([Math.max(a, b), i, a > b ? 1 : w]); }
+  if (all.length < 50) return null;
+  const out = []; all.sort((p, q) => q[0] - p[0]);
+  for (const [m, i, step] of all.slice(0, Math.max(50, all.length >> 4))) { const up = Math.sign(s[i + step] - s[i - step]); let a = i, b = i; for (let k = 0; k < R && (s[a - step] - s[a]) * up < -0.15 * m; k++) a -= step; for (let k = 0; k < R && (s[b + step] - s[b]) * up > 0.15 * m; k++) b += step; out.push(Math.abs(s[b] - s[a]) / m); }
+  return out.sort((p, q) => p - q)[out.length >> 1];
+}
+
+/** 靠近重拍也没用的原因：不是看不清，是没有可比的东西。 */
+const HOPELESS = new Set([WHY.color, WHY.frame, WHY.noBoard, WHY.edge]);
+/**
+ * 建议补拍哪几块。每块约占板子长边的三分之一，先挑能看清最多元件的，最多 most 块。
+ * 返回 [{ box, ids }]，box 是板子坐标。
+ */
+function suggest(board, results, side = 'top', most = 4) {
+  const unsure = results.filter(r => r.result === RESULT.UNSURE), small = unsure.filter(r => r.reason === WHY.small).length, color = unsure.filter(r => r.reason === WHY.color).length;
+  if (color && color >= (results.length - small) / 2) return []; // 黑板子、白板子：拍近了也还是分不出来
+  const want = new Set(unsure.filter(r => !HOPELESS.has(r.reason) && !r.closeup).map(r => r.id)), list = board.components.filter(c => c.side === side && want.has(c.id)).map(c => ({ id: c.id, b: componentBox(c) }));
+  const B = board.box, W = B.maxX - B.minX, H = B.maxY - B.minY, L = Math.max(W, H) / 3, w = Math.min(W, W >= H ? L : 0.75 * L), h = Math.min(H, W >= H ? 0.75 * L : L), out = [];
+  const holds = (x, y, b) => b.minX >= x + 0.06 * w && b.maxX <= x + 0.94 * w && b.minY >= y + 0.06 * h && b.maxY <= y + 0.94 * h;
+  for (let left = list; left.length && out.length < most;) {
+    let best = null;
+    for (const p of left) for (const q of left) { const x = p.b.minX - 0.07 * w, y = q.b.minY - 0.07 * h, inside = left.filter(o => holds(x, y, o.b)); if (inside.length > (best?.inside.length ?? 0)) best = { inside }; }
+    if (!best) break; // 剩下的都比一块还大，不用凑近
+    const b = best.inside.reduce((m, o) => ({ minX: Math.min(m.minX, o.b.minX), minY: Math.min(m.minY, o.b.minY), maxX: Math.max(m.maxX, o.b.maxX), maxY: Math.max(m.maxY, o.b.maxY) }), { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity }), cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2;
+    out.push({ box: { minX: cx - w / 2, minY: cy - h / 2, maxX: cx + w / 2, maxY: cy + h / 2 }, ids: best.inside.map(o => o.id) }); left = left.filter(o => !best.inside.includes(o));
+  }
+  return out;
+}
+
+const CLASH = '几张照片的结论相反，请人工看一眼';
+
+/**
+ * 用特写更新结论。没对上焦的特写像素多、细节少，先按边缘的宽度缩小，免得把糊掉的颜色当成证据。
+ *只动完整拍进特写的元件：原来拿不准的，特写看清了就用特写的；
+ * 两张照片都有把握却说法相反，交给人看，之后再来的特写也不改口（可能是手指挡住了）。返回新的结论，用了特写的带 closeup: true。
+ */
+function inspectCloseup(close, board, H, side, results) {
+  const k = Math.min(1, 3.2 / (edgeWidth(close) ?? 3.2)); if (k < 0.85) { const img = shrink(close, Math.round(k * Math.max(close.width, close.height))); H = at(img.k, H); close = img; }
+  const size = Math.max(close.width, close.height), seen = new Map(inspect(close, board, H, side, Math.max(1.2, 0.003 * size)).map(r => [r.id, r])), by = new Map(board.components.map(c => [c.id, c])), m = 0.01 * size;
+  const whole = c => { const b = componentBox(c); return [[b.minX, b.minY], [b.maxX, b.minY], [b.maxX, b.maxY], [b.minX, b.maxY]].map(p => project(H, p)).every(([x, y]) => x > m && y > m && x < close.width - m && y < close.height - m); };
+  const far = [], now = results.map(r => {
+    const s = seen.get(r.id); if (!s || r.reason === CLASH || !whole(by.get(r.id))) return r;
+    if (s.reason === WHY.small && r.result === RESULT.UNSURE) far.push(r.id);
+    if (s.result === RESULT.UNSURE) return r.result === RESULT.UNSURE && s.reason !== WHY.small ? { ...s, closeup: true } : r; // 拍近了还是拿不准，就写拍近以后的原因
+    if (s.result === r.result) return r;
+    if (r.result === RESULT.UNSURE) return { ...s, closeup: true };
+    return { ...r, result: RESULT.UNSURE, reason: CLASH, closeup: true };
+  });
+  return { now, far };
+}
+
+/**
+ * 收下一张特写：对位置，对上了就更新结论。返回 { sure, pairs, score, H, results, changed, far }。
+ * changed 是变了结论的元件；far 是拍进来了、但还是太小看不清的元件，要请人再靠近拍。
+ */
+function addCloseup(base, close, board, side, results) {
+  const found = alignCloseup(base, close, board, side); if (!found?.sure) return { sure: false, pairs: found?.pairs ?? 0, score: found?.score ?? 0, H: null, results, changed: [], far: [] };
+  const { now, far } = inspectCloseup(close, board, found.H, side, results);
+  return { sure: true, pairs: found.pairs, score: found.score, H: found.H, results: now, changed: now.filter((r, i) => r.result !== results[i].result).map(r => r.id), far };
+}
+
+/** 用“左上”“中间”这样的话说一块在哪，按人看到的方向。 */
+function whereabouts(board, box, side = 'top') {
+  const B = board.box, x = ((box.minX + box.maxX) / 2 - B.minX) / (B.maxX - B.minX), y = ((box.minY + box.maxY) / 2 - B.minY) / (B.maxY - B.minY), u = side === 'bottom' ? 1 - x : x;
+  const h = u < 0.36 ? '左' : u > 0.64 ? '右' : '', v = y > 0.64 ? '上' : y < 0.36 ? '下' : ''; return h && v ? h + v + '角' : h || v ? (h || v) + '边' : '中间';
 }
 // 最小的 JPG 解码，命令行和网页共用，所以只用 Uint8Array，不用 Node 的 Buffer。支持基线和渐进式（手机和修图软件存的基本都是这两种），
 // 并按 EXIF 里的方向把照片转正。
@@ -1351,7 +1574,8 @@ function buildBoard({ title, docs }) {
 
 </script>
 <script type="module">
-const DATA = JSON.parse(document.getElementById('data').textContent), { demo, home, result } = DATA;
+const DATA = JSON.parse(document.getElementById('data').textContent), { demo, home, plugin, result } = DATA;
+const host = plugin && typeof eda !== 'undefined' ? eda : null; // 在嘉立创EDA 插件窗口里时，编辑器提供的接口
 const $ = id => document.getElementById(id), cv = $('photo'), ctx = cv.getContext('2d'), bd = $('board');
 const MARK = { ok: '没问题', missing: '漏焊', reversed: '焊反', other: '其他问题' };
 const AUTO = { missing: '疑似漏焊', unsure: '要人工看', present: '有元件' };
@@ -1359,14 +1583,15 @@ const CORNER = ['左上角', '右上角', '右下角', '左下角'];
 const faceName = () => side === 'top' ? '正面' : '背面', esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 let board, title, side, own = !home, pcbs = null, waiting = null; // own：板子是用户自己的，不是首页的示例。waiting：先放了照片，还在等工程
 let intro = '', photo = null, bitmap = null, pts = [], stage = '', view = null, flat = null, plan = null, lastH = null, rows = [], cur = null, drag = -1, job = 0;
+let found = [], base = null, shots = [], spots = []; // found：自动核对的结论。base：整板照片里的小图案，补拍时用。shots：对上了的特写。spots：建议补拍的几块
 
 // 找板子和核对各要算几秒，放到后台线程里做，页面不会卡住；浏览器不让开后台线程时就在前台算。
 let worker = null;
 try {
-  worker = new Worker(URL.createObjectURL(new Blob([$('lib').textContent + ';onmessage = e => { const [id, what, ...a] = e.data; let r = null; try { r = ({ align, flatten, inspect, readJpeg })[what](...a); } catch {} postMessage([id, r]); };'], { type: 'text/javascript' })));
+  worker = new Worker(URL.createObjectURL(new Blob([$('lib').textContent + ';onmessage = e => { const [id, what, ...a] = e.data; let r = null; try { r = ({ addCloseup, align, closeupBase, flatten, inspect, readJpeg })[what](...a); } catch {} postMessage([id, r]); };'], { type: 'text/javascript' })));
   worker.onerror = () => { worker = null; };
 } catch { worker = null; }
-const paint = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 30)));
+const paint = () => new Promise(r => { requestAnimationFrame(() => setTimeout(r, 30)); setTimeout(r, 200); }); // 窗口最小化时屏幕不刷新，不能一直等
 /** 算完时如果用户已经换了照片，返回 'old'。 */
 async function compute(what, ...args) {
   const id = ++job, w = worker;
@@ -1377,7 +1602,7 @@ async function compute(what, ...args) {
     });
     if (r !== undefined) return id === job ? r : 'old';
   }
-  await paint(); let r = null; try { r = ({ align, flatten, inspect, readJpeg })[what](...args); } catch { /* 和后台线程一样，算不出来就是 null */ } return id === job ? r : 'old';
+  await paint(); let r = null; try { r = ({ addCloseup, align, closeupBase, flatten, inspect, readJpeg })[what](...args); } catch { /* 和后台线程一样，算不出来就是 null */ } return id === job ? r : 'old';
 }
 
 const bytesOf = async f => new Uint8Array(await f.arrayBuffer());
@@ -1400,8 +1625,8 @@ function face() {
 let canInflate = true; try { new DecompressionStream('deflate-raw'); } catch { canInflate = false; }
 const inflate = async raw => new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
 const isPhoto = f => /^image\//.test(f.file.type) || /\.(jpe?g|png|webp|bmp|heic|heif)$/i.test(f.path);
-/** 收下拖进来或选中的文件：工程、照片，或者两样一起。 */
-async function take(files) {
+/** 收下拖进来或选中的文件：工程、照片，或者两样一起。now 是编辑器里正打开的 PCB，工程里有几块时先看这块。 */
+async function take(files, now = null) {
   const shots = files.filter(isPhoto), rest = files.filter(f => !isPhoto(f)), was = $('hint').innerHTML;
   try {
     let got = null;
@@ -1415,12 +1640,35 @@ async function take(files) {
     }
     if (shots.length > 1 && !got) throw new Error('一次放一张照片就好。');
     if (got) {
-      const first = buildBoard(got.pcbs[0]); pcbs = got.pcbs;
-      $('pcb').hidden = pcbs.length < 2; $('pcb').replaceChildren(...pcbs.map((p, i) => new Option(p.title, i))); $('pcb').onchange = () => { const p = pcbs[$('pcb').value]; try { useBoard(buildBoard(p), `${got.name} / ${p.title}`); } catch (e) { say(esc(e.message), true); } };
-      useBoard(first, `${got.name} / ${got.pcbs[0].title}`);
+      const at = Math.max(0, got.pcbs.findIndex(p => isPcb(p, now))), first = buildBoard(got.pcbs[at]); pcbs = got.pcbs;
+      $('pcb').hidden = pcbs.length < 2; $('pcb').replaceChildren(...pcbs.map((p, i) => new Option(p.title, i))); $('pcb').value = at; $('pcb').onchange = () => { const p = pcbs[$('pcb').value]; try { useBoard(buildBoard(p), `${got.name} / ${p.title}`); } catch (e) { say(esc(e.message), true); } };
+      useBoard(first, `${got.name} / ${got.pcbs[at].title}`);
     }
     const shot = shots.length === 1 ? shots[0].file : got ? waiting : null; if (shot) await openPhoto(shot);
   } catch (e) { say(esc(e.message), true); if (stage === 'busy') show(photo ? 'photo' : 'plan'); if (!$('hint').textContent) $('hint').innerHTML = was; }
+}
+
+// ---- 嘉立创EDA 插件 ----
+/** info 是编辑器给的 PCB 信息，看是不是工程文件里的这一块。 */
+const isPcb = (p, info) => !!info && (p.docs.at(-1).head.uuid === info.uuid || p.title === info.name);
+async function fromEditor() {
+  if (!host) { say('没有连上嘉立创EDA。可以点“选文件”，自己放一个导出的 .epro2 工程。', true); return; }
+  say('正在读编辑器里打开的工程…'); $('edit').disabled = true;
+  try {
+    const name = await host.dmt_Project.getCurrentProjectInfo().then(p => p?.friendlyName, () => null), now = await host.dmt_Pcb.getCurrentPcbInfo().catch(() => null);
+    const file = await host.sys_FileManager.getProjectFile(name || '当前工程', undefined, 'epro2').catch(() => { throw new Error('插件没有读取工程的权限。请到“高级 > 扩展管理器”，给“拍板”打开“工程管理 > 下载工程”，再点“读当前工程”。也可以点“选文件”，自己放一个导出的 .epro2。'); });
+    if (!file) throw new Error('没有读到工程。请先打开一个工程，再点“读当前工程”。');
+    await take([{ path: /\.epro2$/i.test(file.name ?? '') ? file.name : (file.name || name || '当前工程') + '.epro2', file }], now);
+  } catch (e) { say(esc(e.message), true); } finally { $('edit').disabled = false; }
+}
+/** 在编辑器里选中这个元件，并把画面移过去。 */
+async function reveal(c) {
+  const p = pcbs[$('pcb').value || 0]; let ok = false;
+  try {
+    const now = await host.dmt_Pcb.getCurrentPcbInfo(), other = pcbs.find(x => isPcb(x, now)); if (other && other !== p) return `请先在编辑器里切到 ${p.title}`;
+    ok = await host.pcb_SelectControl.doCrossProbeSelect([c.designator], undefined, undefined, true, true); await host.pcb_Document.navigateToCoordinates(c.x, c.y);
+  } catch { ok = false; }
+  return ok ? '已经选中' : '没有选中，请在编辑器里搜位号';
 }
 
 // ---- 照片 ----
@@ -1431,16 +1679,20 @@ async function openPhoto(blob) {
     say('照片收到了，还差工程文件。'); $('slotP').classList.add('want'); return;
   }
   waiting = null; show('busy'); say('正在打开照片…');
-  // JPG 用和命令行同一份代码解码，两边结论才会一样；别的格式和少见的 JPG 交给浏览器。
-  const bytes = await bytesOf(blob); let img = bytes[0] === 0xff && bytes[1] === 0xd8 ? await compute('readJpeg', bytes) : null;
-  if (img === 'old') return;
-  if (!img) try {
-    const b = await createImageBitmap(blob, { colorSpaceConversion: 'none' }), x = new OffscreenCanvas(b.width, b.height).getContext('2d', { willReadFrequently: true });
-    x.drawImage(b, 0, 0); img = fitPhoto(x.getImageData(0, 0, b.width, b.height));
-  } catch { $('slotF').classList.remove('done'); show('plan'); say('这张照片打不开，请换一张 JPG 或 PNG。', true); return; }
+  const img = await decode(blob); if (img === 'old') return;
+  if (!img) { $('slotF').classList.remove('done'); show('plan'); say('这张照片打不开，请换一张 JPG 或 PNG。', true); return; }
   keepPhoto(img); locate();
 }
-function keepPhoto(img) { photo = img; pts = []; bitmap = new OffscreenCanvas(img.width, img.height); bitmap.getContext('2d').putImageData(new ImageData(img.data, img.width, img.height), 0, 0); }
+/** JPG 用和命令行同一份代码解码，两边结论才会一样；别的格式和少见的 JPG 交给浏览器。打不开返回 null。 */
+async function decode(blob) {
+  const bytes = await bytesOf(blob), img = bytes[0] === 0xff && bytes[1] === 0xd8 ? await compute('readJpeg', bytes) : null; if (img) return img;
+  try {
+    const b = await createImageBitmap(blob, { colorSpaceConversion: 'none' }), x = new OffscreenCanvas(b.width, b.height).getContext('2d', { willReadFrequently: true });
+    x.drawImage(b, 0, 0); return fitPhoto(x.getImageData(0, 0, b.width, b.height));
+  } catch { return null; }
+}
+const toCanvas = img => { const c = new OffscreenCanvas(img.width, img.height); c.getContext('2d').putImageData(new ImageData(img.data, img.width, img.height), 0, 0); return c; };
+function keepPhoto(img) { photo = img; pts = []; base = null; shots = []; bitmap = toCanvas(img); }
 async function locate() {
   cv.width = photo.width; cv.height = photo.height; ctx.drawImage(bitmap, 0, 0); show('busy');
   say('正在照片里找板子，大约几秒钟…');
@@ -1453,7 +1705,7 @@ async function locate() {
 /** plan 只有工程图；photo、busy、align 是原照片；check 是照片和工程图左右对比。 */
 function show(name) {
   stage = name; bd.dataset.stage = name; bd.classList.toggle('busy', name === 'busy');
-  const check = name === 'check'; $('plan').hidden = !check && name !== 'plan'; $('cut').hidden = !check; $('side').hidden = $('legend').hidden = !check; $('save').hidden = $('again').hidden = !check || !own; $('slotP').classList.remove('want');
+  const check = name === 'check'; $('plan').hidden = !check && name !== 'plan'; $('cut').hidden = !check; $('side').hidden = $('legend').hidden = !check; $('save').hidden = $('again').hidden = !check || !own; $('near').hidden = !check || !spots.length; $('slotP').classList.remove('want');
   if (name === 'plan') { cv.width = view.width; cv.height = view.height; setCut(0); draw(); }
   fit();
 }
@@ -1508,6 +1760,11 @@ function marks(x) {
     if (on) { x.strokeStyle = color[state(r)]; x.lineWidth = 2 * u; x.stroke(); }
     const p = pin1(r.comp); if (p) { x.fillStyle = '#ff2d2d'; x.beginPath(); x.arc(...view.toPx(p.center), Math.min(2.6 * u, Math.min(b.maxX - b.minX, b.maxY - b.minY) * view.scale * .16), 0, 7); x.fill(); }
   }
+  spots.forEach((q, i) => { // 建议补拍的几块：蓝色虚线框，左上角写第几处
+    const b = q.box, [l, t] = view.toPx([side === 'bottom' ? b.maxX : b.minX, b.maxY]), [r, d] = view.toPx([side === 'bottom' ? b.minX : b.maxX, b.minY]), at = [Math.max(2 * u, l), Math.max(2 * u, t)];
+    x.setLineDash([9 * u, 6 * u]); x.strokeStyle = '#4cc4ff'; x.lineWidth = 2.5 * u; x.beginPath(); x.roundRect(...at, Math.min(cv.width - 2 * u, r) - at[0], Math.min(cv.height - 2 * u, d) - at[1], 10 * u); x.stroke(); x.setLineDash([]);
+    x.fillStyle = '#4cc4ff'; x.beginPath(); x.arc(at[0] + 14 * u, at[1] + 14 * u, 12 * u, 0, 7); x.fill(); x.fillStyle = '#06222f'; x.font = `700 ${15 * u}px system-ui,sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(i + 1, at[0] + 14 * u, at[1] + 15 * u);
+  });
   x.font = `600 ${13 * u}px system-ui,"Microsoft YaHei",sans-serif`; x.textAlign = 'left'; x.textBaseline = 'middle';
   for (const r of rows) if (/missing|bad/.test(state(r))) { // 有问题的把名字也写出来，不用点开就知道是谁
     const b = componentBox(r.comp), t = `${r.designator} ${label(r)}`, w = x.measureText(t).width + 12 * u, h = 22 * u, s = side === 'bottom' ? b.maxX + m : b.minX - m, [l, y] = view.toPx([s, b.maxY + m]), at = Math.min(cv.width - w, Math.max(0, l)), up = y - h - 2 * u > 0 ? y - h - 2 * u : view.toPx([s, b.minY - m])[1] + 2 * u;
@@ -1571,30 +1828,64 @@ async function check(H, loose = false, ready = null) {
   const res = ready ?? await compute('inspect', photo, board, H, side); if (res === 'old' || !res) return;
   const f = await compute('flatten', photo, board, H, side); if (f === 'old' || !f) return;
   flat = new OffscreenCanvas(f.width, f.height); flat.getContext('2d').putImageData(new ImageData(f.data, f.width, f.height), 0, 0); lastH = H;
-  const order = { missing: 0, unsure: 1, present: 2 }, byId = new Map(board.components.map(c => [c.id, c])), n = k => res.filter(r => r.result === k);
-  rows = res.map(r => ({ ...r, comp: byId.get(r.id), mark: null })).sort((a, b) => order[a.result] - order[b.result]);
-  cv.width = view.width; cv.height = view.height; show('check'); setCut(0); sweep(own ? .7 : .5);
+  settle(res); cv.width = view.width; cv.height = view.height; show('check'); setCut(0); sweep(own ? .7 : .5);
   if (!rows.length) { say(`工程里${faceName()}没有要核对的元件。`); $('side').hidden = $('save').hidden = $('legend').hidden = true; draw(); return; }
-  const tip = advice(res), miss = n('missing').map(r => esc(r.designator)), name = miss.slice(0, 6).join('、') + (miss.length > 6 ? ' 等' : '');
-  say((loose ? '<b>四个角和工程对得不太上，结论可能不准，先看框有没有落在元件上。</b> ' : '') + (tip ? `<b>${esc(tip)}</b> ` : '')
-    + (own ? (miss.length ? `<b class="bad">疑似漏焊 ${miss.length} 个：${name}。</b>` : '没发现漏焊。') + (n('unsure').length ? `还有 ${n('unsure').length} 个拿不准，请你看一眼。` : '')
-      : `示例板：${res.length} 个元件里，<b class="bad">${name} 没焊</b>。左右拖动，对比照片和工程图。`));
+  tell(loose ? '<b>四个角和工程对得不太上，结论可能不准，先看框有没有落在元件上。</b> ' : '');
   select(rows[0]);
 }
+/** 收下自动核对的结论。人工确认过的标记留着。 */
+function settle(res) {
+  const order = { missing: 0, unsure: 1, present: 2 }, byId = new Map(board.components.map(c => [c.id, c])), old = new Map(rows.map(r => [r.id, r.mark]));
+  found = res; spots = own ? suggest(board, res, side) : [];
+  rows = res.map(r => ({ ...r, comp: byId.get(r.id), mark: old.get(r.id) ?? null })).sort((a, b) => order[a.result] - order[b.result]);
+}
+/** 用一句话说清结果，再说下一步能做什么。 */
+function tell(first = '') {
+  const n = k => found.filter(r => r.result === k), tip = spots.length ? '' : advice(found), miss = n('missing').map(r => esc(r.designator)), name = miss.slice(0, 6).join('、') + (miss.length > 6 ? ' 等' : ''), left = n('unsure').length;
+  const near = spots.length ? `其中 ${spots.reduce((k, q) => k + q.ids.length, 0)} 个靠近拍就能看清，请对着 ${spots.length} 个蓝框各补拍一张。` : '';
+  say(first + (tip ? `<b>${esc(tip)}</b> ` : '')
+    + (own ? (miss.length ? `<b class="bad">疑似漏焊 ${miss.length} 个：${name}。</b>` : '没发现漏焊。') + (left ? `还有 ${left} 个拿不准${near ? '。' + near : '，请你看一眼。'}` : '')
+      : `示例板：${found.length} 个元件里，<b class="bad">${name} 没焊</b>。左右拖动，对比照片和工程图。`));
+}
+/** 补拍的特写：逐张对位置，对上了就更新那一片的结论。 */
+async function closeups(files) {
+  const all = files.length; let ok = 0, better = 0; const lost = [], far = new Set(); bd.classList.add('busy'); $('near').hidden = true;
+  const stop = () => { bd.classList.remove('busy'); };
+  for (const [i, f] of files.entries()) {
+    say(`正在看第 ${i + 1} 张特写，共 ${all} 张…`);
+    const img = await decode(f); if (img === 'old') return stop();
+    base ??= await compute('closeupBase', photo, board, lastH); if (base === 'old') { base = null; return stop(); }
+    const r = img && base && await compute('addCloseup', base, img, board, side, found); if (r === 'old') return stop();
+    if (!r?.sure) { lost.push(f.name); continue; }
+    ok++; better += r.changed.length; r.far.forEach(i => far.add(i)); shots.push({ img: toCanvas(img), H: r.H }); settle(r.results);
+  }
+  stop(); show('check'); $('near').hidden = !spots.length;
+  const dim = found.filter(r => far.has(r.id) && r.result === 'unsure').map(r => esc(r.designator)); // 别的特写看清了的不算
+  tell((ok ? `<b>${ok} 张特写对上了，${better ? `更新了 ${better} 个元件` : '没有元件因此改结论'}。</b> ` : '')
+    + (dim.length ? `<b class="bad">但还不够近，${dim.slice(0, 6).join('、')}${dim.length > 6 ? ` 等 ${dim.length} 个` : ''}还是看不清，请再靠近拍。</b> ` : '') + (lost.length ? `<b class="bad">${esc(lost.join('、'))} 没对上。请对准焦重拍，把周围的字和元件也拍进来。</b> ` : ''));
+  select(rows.find(r => r.id === cur?.id) ?? rows[0]);
+}
+/** 拍到了这个元件的特写，没有就是 null。 */
+const shotOf = c => { const b = componentBox(c); return shots.filter(s => [[b.minX, b.minY], [b.maxX, b.minY], [b.maxX, b.maxY], [b.minX, b.maxY]].every(p => { const [x, y] = project(s.H, p); return x > 0 && y > 0 && x < s.img.width && y < s.img.height; })).at(-1) ?? null; };
 function select(r) {
   cur = r; draw();
   const c = r.comp, D = $('detail');
   D.innerHTML = '<h2></h2><div class="meta"></div><div class="pair"><figure><canvas></canvas><figcaption>照片</figcaption></figure><figure><canvas></canvas><figcaption>工程里的样子，红点是 1 脚</figcaption></figure></div><div class="why"></div><div class="marks"></div>';
   D.querySelector('h2').textContent = c.designator;
   D.querySelector('.meta').textContent = [c.value, c.footprint].filter(Boolean).join(' · ');
-  D.querySelector('.why').textContent = '自动判断：' + AUTO[r.result] + '。' + r.reason + '。';
+  D.querySelector('.why').textContent = '自动判断：' + AUTO[r.result] + '。' + r.reason + '。' + (r.closeup ? '（看的是补拍的特写）' : '');
   Object.entries(MARK).forEach(([k, t], i) => {
     const b = document.createElement('button'); b.innerHTML = `${t} <kbd>${i + 1}</kbd>`; b.setAttribute('aria-pressed', r.mark === k); b.onclick = () => mark(k); D.querySelector('.marks').append(b);
   });
+  if (host && pcbs) { const b = document.createElement('button'); b.id = 'reveal'; b.textContent = '在编辑器里选中'; b.onclick = async () => { b.textContent = await reveal(c); setTimeout(() => { b.textContent = '在编辑器里选中'; }, 2500); }; D.querySelector('.why').after(b); }
   const [ph, dr] = D.querySelectorAll('canvas'), b = componentBox(c), half = Math.max(b.maxX - b.minX, b.maxY - b.minY) / 2 * 1.5 + 12;
   const [cx, cy] = view.toPx([(b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2]), hs = half * view.scale, N = 340;
   for (const k of [ph, dr]) k.width = k.height = N;
-  ph.getContext('2d').drawImage(flat, cx - hs, cy - hs, 2 * hs, 2 * hs, 0, 0, N, N);
+  const shot = shotOf(c), pc = ph.getContext('2d');
+  if (shot) { // 有特写就看特写，比整板照清楚。这么小的一块，近大远小可以忽略
+    const o = [cx - hs, cy - hs], q = (x, y) => project(shot.H, view.toBoard([o[0] + x * 2 * hs / N, o[1] + y * 2 * hs / N])), m = q(N / 2, N / 2), u = q(N / 2 + 40, N / 2), w = q(N / 2, N / 2 + 40), A = [(u[0] - m[0]) / 40, (u[1] - m[1]) / 40, (w[0] - m[0]) / 40, (w[1] - m[1]) / 40], d = A[0] * A[3] - A[1] * A[2], I = [A[3] / d, -A[1] / d, -A[2] / d, A[0] / d];
+    pc.imageSmoothingQuality = 'high'; pc.setTransform(...I, N / 2 - I[0] * m[0] - I[2] * m[1], N / 2 - I[1] * m[0] - I[3] * m[1]); pc.drawImage(shot.img, 0, 0); pc.resetTransform(); ph.nextElementSibling.textContent = '补拍的特写';
+  } else pc.drawImage(flat, cx - hs, cy - hs, 2 * hs, 2 * hs, 0, 0, N, N);
   const x = dr.getContext('2d'), k = N / (2 * hs), v = { toPx: p => { const [u, w] = view.toPx(p); return [(u - cx + hs) * k, (w - cy + hs) * k]; } };
   x.fillStyle = '#17422f'; x.fillRect(0, 0, N, N);
   x.fillStyle = '#c9b46a'; for (const p of c.pads) { path(x, p.poly, true, v); x.fill(); }
@@ -1624,13 +1915,17 @@ addEventListener('keydown', e => {
   if (k) mark(k); else if (e.key === 'ArrowDown' && rows[i + 1]) select(rows[i + 1]); else if (e.key === 'ArrowUp' && rows[i - 1]) select(rows[i - 1]); else return;
   e.preventDefault();
 });
-$('save').onclick = () => {
+$('save').onclick = async () => {
   const q = s => { s = String(s); if (/^[=+\-@]/.test(s)) s = "'" + s; return '"' + s.replaceAll('"', '""') + '"'; };
-  const text = '\ufeff' + [['位号', '值', '封装', '面', '自动判断', '说明', '人工确认'], ...rows.map(r => [r.designator, r.comp.value, r.comp.footprint, faceName(), AUTO[r.result], r.reason, r.mark ? MARK[r.mark] : ''])].map(l => l.map(q).join(',')).join('\r\n');
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' })); a.download = `拍板-${title.replace(/[\\/:*?"<>|]+/g, '-')}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  const text = '\ufeff' + [['位号', '值', '封装', '面', '自动判断', '说明', '人工确认'], ...rows.map(r => [r.designator, r.comp.value, r.comp.footprint, faceName(), AUTO[r.result], r.reason + (r.closeup ? '（看补拍的特写）' : ''), r.mark ? MARK[r.mark] : ''])].map(l => l.map(q).join(',')).join('\r\n');
+  const blob = new Blob([text], { type: 'text/csv' }), name = `拍板-${title.replace(/[\\/:*?"<>|]+/g, '-')}.csv`;
+  if (host) { try { await host.sys_FileSystem.saveFile(blob, name); return; } catch { /* 编辑器存不了，就按网页的办法下载 */ } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 };
 $('more').onclick = () => $('side').classList.add('all'); // 手机上先只列有问题的，免得一拉到底
-$('again').onclick = () => { intro = ''; pts = cornerPoints(board, side).map(p => project(lastH, p)); rows = []; place(); };
+$('again').onclick = () => { intro = ''; pts = cornerPoints(board, side).map(p => project(lastH, p)); rows = []; base = null; shots = []; place(); };
+$('edit').onclick = fromEditor;
+$('nFile').onchange = e => { const l = [...e.target.files]; e.target.value = ''; if (l.length && stage === 'check') closeups(l); };
 $('flip').onclick = () => { side = side === 'top' ? 'bottom' : 'top'; job++; photo = null; pts = []; rows = []; $('slotF').classList.remove('done'); face(); };
 
 // ---- 收文件 ----
@@ -1653,7 +1948,7 @@ addEventListener('drop', async e => {
 
 // ---- 开始 ----
 const demoBytes = () => Uint8Array.from(atob(demo), c => c.charCodeAt(0));
-useBoard(DATA.board, DATA.title);
+if (plugin) { $('edit').hidden = false; $('dirBox').hidden = true; await fromEditor(); } else useBoard(DATA.board, DATA.title);
 if (home) { $('credit').textContent = home.credit; const a = document.createElement('a'); a.href = home.repo; a.textContent = '源代码和说明'; $('foot').append(a); }
 if (demo && !result) { $('demo').hidden = false; $('demo').onclick = () => openPhoto(new Blob([demoBytes()])); }
 if (demo && result) { say(`正在打开示例板 ${esc(title)}…`); const p = await compute('readJpeg', demoBytes()); if (p && p !== 'old' && stage === 'plan') { keepPhoto(p); check(result.H, false, result.results); } }
