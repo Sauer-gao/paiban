@@ -10,7 +10,7 @@ import { align, shrink } from '../src/align.js';
 import { buildBoard } from '../src/board.js';
 import { addCloseup, alignCloseup, closeupBase, suggest, whereabouts } from '../src/closeup.js';
 import { loadPcb, openProject } from '../src/eprj3.js';
-import { inverse, project } from '../src/geom.js';
+import { bbox, inverse, project } from '../src/geom.js';
 import { inspect } from '../src/inspect.js';
 import { readJpeg } from '../src/photo.js';
 import { encodePng } from '../src/png.js';
@@ -42,6 +42,11 @@ test('特写拍得不够近时，说出哪些元件还是看不清', () => {
   const r = addCloseup(base, shrink(photo, 520), board, 'top', first), unsure = new Set(r.results.filter(x => x.result === 'unsure').map(x => x.id)); assert.ok(r.sure);
   assert.ok(r.far.length > 0); for (const i of r.far) assert.ok(unsure.has(i));
   const near = addCloseup(base, shoot(photo, H, suggest(board, first)[0].box, 'near').img, board, 'top', first); assert.ok(near.far.length < r.far.length);
+});
+test('手指挡住空焊盘：说法相反就交给人看，再来一张也不能改口说有元件', () => {
+  const part = first.find(r => r.result === 'missing'), c = board.components.find(x => x.id === part.id), big = shrink(photo, 1100), h = align(big, board).H, b = bbox(c.pads.flatMap(p => p.poly).map(q => project(h, q))), m = 0.4 * Math.max(b.maxX - b.minX, b.maxY - b.minY);
+  for (let y = Math.round(b.minY - m); y < b.maxY + m; y++) for (let x = Math.round(b.minX - m); x < b.maxX + m; x++) big.data.set([205, 160, 135, 255], (y * big.width + x) * 4);
+  let now = first; for (let i = 0; i < 3; i++) { const r = addCloseup(base, big, board, 'top', now); assert.ok(r.sure); now = r.results; assert.equal(now.find(r => r.id === part.id).result, 'unsure', `第 ${i + 1} 张`); }
 });
 test('命令行：--closeup 更新结论，没对上的会说明', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'paiban-')), f = x => path.join(tmp, x), spot = suggest(board, first)[0];

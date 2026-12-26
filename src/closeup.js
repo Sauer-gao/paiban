@@ -141,22 +141,24 @@ export function suggest(board, results, side = 'top', most = 4) {
   return out;
 }
 
+const CLASH = '几张照片的结论相反，请人工看一眼';
+
 /**
  * 用特写更新结论。没对上焦的特写像素多、细节少，先按边缘的宽度缩小，免得把糊掉的颜色当成证据。
  *只动完整拍进特写的元件：原来拿不准的，特写看清了就用特写的；
- * 两张照片都有把握却说法相反，交给人看。返回新的结论，用了特写的带 closeup: true。
+ * 两张照片都有把握却说法相反，交给人看，之后再来的特写也不改口（可能是手指挡住了）。返回新的结论，用了特写的带 closeup: true。
  */
 function inspectCloseup(close, board, H, side, results) {
   const k = Math.min(1, 3.2 / (edgeWidth(close) ?? 3.2)); if (k < 0.85) { const img = shrink(close, Math.round(k * Math.max(close.width, close.height))); H = at(img.k, H); close = img; }
   const size = Math.max(close.width, close.height), seen = new Map(inspect(close, board, H, side, Math.max(1.2, 0.003 * size)).map(r => [r.id, r])), by = new Map(board.components.map(c => [c.id, c])), m = 0.01 * size;
   const whole = c => { const b = componentBox(c); return [[b.minX, b.minY], [b.maxX, b.minY], [b.maxX, b.maxY], [b.minX, b.maxY]].map(p => project(H, p)).every(([x, y]) => x > m && y > m && x < close.width - m && y < close.height - m); };
   const far = [], now = results.map(r => {
-    const s = seen.get(r.id); if (!s || !whole(by.get(r.id))) return r;
+    const s = seen.get(r.id); if (!s || r.reason === CLASH || !whole(by.get(r.id))) return r;
     if (s.reason === WHY.small && r.result === RESULT.UNSURE) far.push(r.id);
     if (s.result === RESULT.UNSURE) return r.result === RESULT.UNSURE && s.reason !== WHY.small ? { ...s, closeup: true } : r; // 拍近了还是拿不准，就写拍近以后的原因
     if (s.result === r.result) return r;
     if (r.result === RESULT.UNSURE) return { ...s, closeup: true };
-    return { ...r, result: RESULT.UNSURE, reason: '整板照片和特写的结论相反，请人工看一眼', closeup: true };
+    return { ...r, result: RESULT.UNSURE, reason: CLASH, closeup: true };
   });
   return { now, far };
 }
